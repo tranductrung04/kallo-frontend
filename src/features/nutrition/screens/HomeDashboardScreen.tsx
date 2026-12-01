@@ -28,16 +28,9 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getHealthProfile,
-  getUserAllergies,
-  getUserChronicConditions,
   recalculateHealthProfile,
   type HealthProfileResponse,
 } from '@/features/health-profile/api';
-import type {
-  UserAllergyResponse,
-  UserChronicConditionResponse,
-} from '@/features/health-profile/types';
-import { HealthProfileCard } from './HomeDashboard/HealthProfileCard';
 import type { MainTabParamList, RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { images } from '@/assets/images';
@@ -132,8 +125,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
   );
 
   const [healthProfile, setHealthProfile] = useState<HealthProfileResponse | null>(null);
-  const [userConditions, setUserConditions] = useState<UserChronicConditionResponse[]>([]);
-  const [userAllergies, setUserAllergies] = useState<UserAllergyResponse[]>([]);
   const [recalculating, setRecalculating] = useState(false);
 
   const lastProfileFetchRef = useRef<number>(0);
@@ -153,17 +144,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
         setHealthProfile(fresh);
         await AsyncStorage.setItem('@kallo/health-profile', JSON.stringify(fresh));
       }
-    } catch {
-      // ignore
-    }
-
-    try {
-      const [conditions, allergies] = await Promise.all([
-        getUserChronicConditions().catch(() => []),
-        getUserAllergies().catch(() => []),
-      ]);
-      setUserConditions(conditions || []);
-      setUserAllergies(allergies || []);
     } catch {
       // ignore
     }
@@ -889,16 +869,7 @@ export function HomeDashboardScreen({ navigation }: Props) {
             </AppCard>
           )}
 
-          {/* ── 5. Hồ sơ & Chỉ số sức khỏe (Health Profile & Biometrics) ── */}
-          <HealthProfileCard
-            profile={healthProfile}
-            conditions={userConditions}
-            allergies={userAllergies}
-            onPressDetail={() => navigation.navigate('Profile')}
-            onPressSetup={() => navigation.navigate('Profile')}
-          />
-
-          {/* ── 6. Nhật ký gần đây (Recent Diary) ───────────────────────── */}
+          {/* ── 5. Nhật ký gần đây (Recent Diary) ───────────────────────── */}
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
               <AppText variant="headlineSm">Nhật ký gần đây</AppText>
