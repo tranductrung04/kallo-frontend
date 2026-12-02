@@ -30,6 +30,7 @@ import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { formatNumber, todayKey } from '@/features/nutrition/utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
+import { getHealthProfile, type HealthProfileResponse } from '@/features/health-profile/api';
 import { useActivity } from '../ActivityProvider';
 import { StepConnectModal } from '../components/StepConnectModal';
 import { ShareJourneyModal } from '../components/ShareJourneyModal';
@@ -48,8 +49,13 @@ export function WeightStatisticsScreen({ navigation }: Props) {
   const { state: activityState, refreshWeightLogs } = useActivity();
   const { showAlert } = useAlert();
 
+  const [healthProfile, setHealthProfile] = useState<HealthProfileResponse | null>(null);
+
   useEffect(() => {
     void refreshWeightLogs();
+    void getHealthProfile()
+      .then((profile) => setHealthProfile(profile))
+      .catch(() => undefined);
   }, [refreshWeightLogs]);
 
   const isConnected =
@@ -63,25 +69,44 @@ export function WeightStatisticsScreen({ navigation }: Props) {
   const [showConnectModal, setShowConnectModal] = useState(false);
   const [showShareModal, setShowShareModal] = useState(false);
   const [plotAreaWidth, setPlotAreaWidth] = useState(260);
+  const [bmiPlotWidth, setBmiPlotWidth] = useState(260);
+  const [selectedPointIndex, setSelectedPointIndex] = useState<number | null>(null);
 
-  // Weight logs sorted chronologically (oldest to newest)
+  // Weight logs sorted chronologically (oldest to newest), keeping the latest entry per day & preserving photoUri
   const sortedWeightLogs = useMemo(() => {
-    const raw: Array<{ date?: string; loggedAt?: string; weightKg: number }> =
+    const raw: Array<{ date?: string; loggedAt?: string; weightKg: number; photoUri?: string }> =
       activityState.weightLogs && activityState.weightLogs.length > 0
         ? activityState.weightLogs
-        : (nutritionState.weightLogs as unknown as Array<{ date?: string; loggedAt?: string; weightKg: number }>) || [];
+        : (nutritionState.weightLogs as unknown as Array<{
+            date?: string;
+            loggedAt?: string;
+            weightKg: number;
+            photoUri?: string;
+          }>) || [];
 
-    const map = new Map<string, number>();
-    for (const item of raw) {
+    // Sort ascending by loggedAt/date first so later entries on the same day override earlier ones
+    const chronological = [...raw].sort((a, b) => {
+      const ta = a.loggedAt || a.date || '';
+      const tb = b.loggedAt || b.date || '';
+      return ta.localeCompare(tb);
+    });
+
+    const map = new Map<string, { weightKg: number; photoUri?: string }>();
+    for (const item of chronological) {
       const d = item.date || (item.loggedAt ? item.loggedAt.split('T')[0] : '');
       if (d) {
-        map.set(d, Number(item.weightKg));
+        const existing = map.get(d);
+        map.set(d, {
+          weightKg: Number(item.weightKg),
+          photoUri: item.photoUri ?? existing?.photoUri,
+        });
       }
     }
 
-    const list = Array.from(map.entries()).map(([date, weightKg]) => ({
+    const list = Array.from(map.entries()).map(([date, val]) => ({
       date,
-      weightKg,
+      weightKg: val.weightKg,
+      photoUri: val.photoUri,
     }));
 
     return list.sort((a, b) => a.date.localeCompare(b.date));
@@ -106,16 +131,32 @@ export function WeightStatisticsScreen({ navigation }: Props) {
         ? sixMonthsOffset >= 0
         : yearOffset >= 0;
 
+  const profileBaselineWeight =
+    healthProfile?.weightKg && Number(healthProfile.weightKg) > 0
+      ? Number(healthProfile.weightKg)
+      : null;
+
   const latestWeight =
     sortedWeightLogs.length > 0
       ? sortedWeightLogs[sortedWeightLogs.length - 1].weightKg
-      : 50;
+      : healthProfile?.latestLoggedWeightKg
+      ? Number(healthProfile.latestLoggedWeightKg)
+      : profileBaselineWeight ?? 50;
+
+  // Initial weight comes from Health Profile baseline first, falling back to oldest weight log
   const initialWeight =
-    sortedWeightLogs.length > 0 ? sortedWeightLogs[0].weightKg : latestWeight;
+    profileBaselineWeight ??
+    (sortedWeightLogs.length > 0 ? sortedWeightLogs[0].weightKg : latestWeight);
+
   const weightDifference = Number((latestWeight - initialWeight).toFixed(1));
 
-  // Target weight (default 60kg from screenshot / goal)
-  const targetWeight = 60;
+  // Target weight from Health Profile or nutrition goals (fallback 60kg)
+  const targetWeight =
+    (healthProfile?.targetWeightKg && Number(healthProfile.targetWeightKg) > 0
+      ? Number(healthProfile.targetWeightKg)
+      : null) ??
+    nutritionState.goals?.targetWeightKg ??
+    60;
 
   // Real chart data points based on timeframe tab
   const { chartPoints, timeInfo } = useMemo(() => {
@@ -235,7 +276,26 @@ export function WeightStatisticsScreen({ navigation }: Props) {
     };
   }, [activeTab, monthOffset, sixMonthsOffset, yearOffset, sortedWeightLogs]);
 
-  // Dynamic Y-axis scale based on actual weights and target
+  // Reset selected chart point when timeframe or data changes
+  useEffect(() => {
+    setSelectedPointIndex(chartPoints.length > 0 ? chartPoints.length - 1 : null);
+  }, [activeTab, monthOffset, sixMonthsOffset, yearOffset, chartPoints.length]);
+
+  // Helper: build smooth cubic Bezier SVG path
+  const buildSmoothPath = (pts: Array<{ x: number; y: number }>): string => {
+    if (pts.length === 0) return '';
+    if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[i];
+      const p1 = pts[i + 1];
+      const midX = (p0.x + p1.x) / 2;
+      d += ` C ${midX.toFixed(1)} ${p0.y.toFixed(1)}, ${midX.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+    }
+    return d;
+  };
+
+  // Dynamic fine-grained Y-axis scale (7 ticks, step down to 0.5 kg like BMI chart)
   const { minScale, maxScale, weightTicks } = useMemo(() => {
     const weightsToConsider = [targetWeight];
     if (chartPoints.length > 0) {
@@ -246,37 +306,52 @@ export function WeightStatisticsScreen({ navigation }: Props) {
 
     const minW = Math.min(...weightsToConsider);
     const maxW = Math.max(...weightsToConsider);
-    const span = Math.max(8, maxW - minW + 2);
+    const rawSpan = maxW - minW;
 
-    let step = 3;
-    if (span <= 12) step = 3;
-    else if (span <= 16) step = 4;
-    else if (span <= 20) step = 5;
-    else if (span <= 32) step = 8;
-    else step = Math.ceil(span / 4 / 5) * 5;
+    let step = 0.5;
+    if (rawSpan <= 2) step = 0.5;
+    else if (rawSpan <= 5) step = 1;
+    else if (rawSpan <= 10) step = 2;
+    else if (rawSpan <= 16) step = 3;
+    else if (rawSpan <= 24) step = 4;
+    else step = Math.ceil(rawSpan / 5);
 
-    let minScale = Math.floor((minW - 1) / step) * step;
-    let maxScale = minScale + step * 4;
+    const center = (minW + maxW) / 2;
+    const halfSpan = step * 3;
+    let minVal = Math.floor((center - halfSpan) / step) * step;
+    let maxVal = minVal + step * 6;
 
-    while (maxScale < maxW + 0.5) {
-      maxScale += step;
-      minScale += step;
+    while (maxVal < maxW + step * 0.25) {
+      minVal += step;
+      maxVal += step;
+    }
+    while (minVal > minW - step * 0.25) {
+      minVal -= step;
+      maxVal -= step;
     }
 
-    const ticks = [
-      maxScale,
-      minScale + step * 3,
-      minScale + step * 2,
-      minScale + step,
-      minScale,
-    ];
+    const ticks: number[] = [];
+    for (let i = 6; i >= 0; i--) {
+      ticks.push(Number((minVal + i * step).toFixed(1)));
+    }
 
-    return { minScale, maxScale, weightTicks: ticks };
+    return { minScale: ticks[ticks.length - 1], maxScale: ticks[0], weightTicks: ticks };
   }, [chartPoints, targetWeight, latestWeight]);
 
-  // BMI calculation (default height 170cm = 1.7m)
-  const heightM = 1.7;
+  // BMI calculation using user's actual height from Health Profile (fallback 170cm = 1.7m)
+  const heightM =
+    healthProfile?.heightCm && Number(healthProfile.heightCm) > 0
+      ? Number(healthProfile.heightCm) / 100
+      : 1.7;
   const bmiValue = Number((latestWeight / (heightM * heightM)).toFixed(1));
+  const bmiPoints = useMemo(
+    () =>
+      chartPoints.map((p) => ({
+        ...p,
+        bmi: Number((p.weightKg / (heightM * heightM)).toFixed(1)),
+      })),
+    [chartPoints, heightM]
+  );
 
   const bmiStatus = useMemo(() => {
     if (bmiValue < 18.5) return { label: 'Thiếu cân', color: c.statusWarning, type: 'warning' as const };
@@ -285,19 +360,24 @@ export function WeightStatisticsScreen({ navigation }: Props) {
     return { label: 'Béo phì', color: c.statusDanger, type: 'danger' as const };
   }, [bmiValue, c]);
 
-  // BMI Y-axis ticks dynamic around current BMI
+  // BMI Y-axis ticks dynamic around current BMI & points
   const { bmiTicks, minBmiTick, maxBmiTick } = useMemo(() => {
-    const base = Math.floor((bmiValue - 1.5) * 2) / 2;
-    const ticks = [];
+    const vals = bmiPoints.length > 0 ? bmiPoints.map((p) => p.bmi) : [bmiValue];
+    const minB = Math.min(...vals);
+    const maxB = Math.max(...vals);
+    const center = (minB + maxB) / 2;
+    const step = maxB - minB <= 2.5 ? 0.5 : Math.ceil(((maxB - minB) / 5) * 2) / 2;
+    const base = Math.floor((center - step * 3) / step) * step;
+    const ticks: number[] = [];
     for (let i = 6; i >= 0; i--) {
-      ticks.push(Number((base + i * 0.5).toFixed(1)));
+      ticks.push(Number((base + i * step).toFixed(1)));
     }
     return {
       bmiTicks: ticks,
       minBmiTick: ticks[ticks.length - 1],
       maxBmiTick: ticks[0],
     };
-  }, [bmiValue]);
+  }, [bmiValue, bmiPoints]);
 
   return (
     <View style={[styles.container, { paddingTop: Math.max(8, insets.top) }]}>
@@ -395,198 +475,233 @@ export function WeightStatisticsScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
 
-        {/* ── Section Title: Biểu đồ cân nặng ─────────────────── */}
-        <Text style={styles.sectionHeading}>Biểu đồ cân nặng</Text>
-
-        {/* ── Weight Line Chart Area ─────────────────────────── */}
+        {/* ── Weight Line Chart Card (aligned with BMI visual style) ── */}
         <View style={styles.chartCard}>
-          {/* Plot Area */}
+          {/* Card Header */}
+          <View style={styles.bmiHeaderRow}>
+            <Text style={styles.bmiCardTitle}>Biểu đồ cân nặng</Text>
+            <View style={styles.weightTargetPill}>
+              <Text style={styles.weightTargetPillText}>
+                Mục tiêu: {targetWeight.toFixed(1).replace('.', ',')} kg
+              </Text>
+            </View>
+          </View>
+
+          {/* Plot Area with right-aligned fine-grained Y-axis (like BMI chart) */}
           <View
             style={styles.chartPlotArea}
             onLayout={(e) => {
               const w = e.nativeEvent.layout.width;
-              if (w > 60) setPlotAreaWidth(w - 38);
+              if (w > 60) setPlotAreaWidth(w - 40);
             }}
           >
-            {/* Horizontal Dashed Lines with Ticks */}
+            <Text style={styles.bmiRightHeader}>kg</Text>
+
+            {/* Horizontal Dashed Lines with Right Ticks */}
             {weightTicks.map((tick) => (
-              <View key={tick} style={styles.gridRow}>
-                <Text style={styles.yAxisLabel}>{tick}</Text>
+              <View key={tick} style={styles.bmiGridRow}>
                 <View style={styles.dashedLine} />
+                <Text style={styles.bmiYAxisLabel}>
+                  {tick.toFixed(1).replace('.', ',')}
+                </Text>
               </View>
             ))}
 
-            {/* SVG Plot Overlay: Target Line + Real Weight Data */}
-            <View style={styles.chartSvgOverlay} pointerEvents="none">
-              <Svg width={plotAreaWidth} height={180}>
-                <Defs>
-                  <LinearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1">
-                    <Stop offset="0" stopColor={c.brandSecondary} stopOpacity="0.4" />
-                    <Stop offset="1" stopColor={c.brandSecondary} stopOpacity="0.0" />
-                  </LinearGradient>
-                </Defs>
+            {/* SVG Plot Overlay: Target Line + Smooth Weight Curve + Interactive Dots */}
+            {(() => {
+              const chartH = 176;
+              const padY = 8;
+              const usableH = chartH - padY * 2;
+              const scaleRange = Math.max(0.5, maxScale - minScale);
+              const toY = (val: number) => {
+                const frac = Math.max(0, Math.min(1, (val - minScale) / scaleRange));
+                return padY + (1 - frac) * usableH;
+              };
 
-                {/* Target Weight Line (horizontal line with hollow circle handle) */}
-                {(() => {
-                  const targetFraction = Math.max(
-                    0,
-                    Math.min(1, (targetWeight - minScale) / (maxScale - minScale))
-                  );
-                  const targetY = 180 - targetFraction * 180;
-                  return (
-                    <React.Fragment>
+              const mapped = chartPoints.map((p) => {
+                const x = Math.max(
+                  12,
+                  Math.min(plotAreaWidth - 14, p.xPercent * (plotAreaWidth - 28) + 14)
+                );
+                return { ...p, x, y: toY(p.weightKg) };
+              });
+
+              const activeIdx =
+                selectedPointIndex !== null && mapped[selectedPointIndex]
+                  ? selectedPointIndex
+                  : mapped.length - 1;
+              const activePt = mapped.length > 0 ? mapped[activeIdx] : null;
+              const targetY = toY(targetWeight);
+
+              const formatShortDate = (iso: string) => {
+                const parts = iso.split('-');
+                return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+              };
+
+              return (
+                <View style={styles.chartSvgOverlay}>
+                  <Svg width={plotAreaWidth} height={chartH} pointerEvents="none">
+                    <Defs>
+                      <LinearGradient id="weightGradient" x1="0" y1="0" x2="0" y2="1">
+                        <Stop offset="0" stopColor={c.brandSecondary} stopOpacity="0.28" />
+                        <Stop offset="1" stopColor={c.brandSecondary} stopOpacity="0.02" />
+                      </LinearGradient>
+                    </Defs>
+
+                    {/* Target Weight Line */}
+                    <Line
+                      x1={0}
+                      y1={targetY}
+                      x2={plotAreaWidth - 10}
+                      y2={targetY}
+                      stroke={c.textPrimary}
+                      strokeWidth={1.6}
+                      strokeDasharray="5 4"
+                      opacity={0.75}
+                    />
+                    <Circle
+                      cx={plotAreaWidth - 6}
+                      cy={targetY}
+                      r={4.5}
+                      stroke={c.textPrimary}
+                      strokeWidth={2}
+                      fill={c.surfaceMid}
+                    />
+
+                    {/* Vertical guide line at selected point */}
+                    {activePt && (
+                      <Line
+                        x1={activePt.x}
+                        y1={padY}
+                        x2={activePt.x}
+                        y2={chartH - padY}
+                        stroke={c.brandSecondary}
+                        strokeWidth={1}
+                        strokeDasharray="3 3"
+                        opacity={0.4}
+                      />
+                    )}
+
+                    {/* Real Data Points and Smooth Connecting Curve */}
+                    {mapped.length === 0 ? (
                       <Line
                         x1={0}
-                        y1={targetY}
-                        x2={plotAreaWidth - 10}
-                        y2={targetY}
-                        stroke={c.textPrimary}
-                        strokeWidth={2}
-                      />
-                      <Circle
-                        cx={plotAreaWidth - 6}
-                        cy={targetY}
-                        r={5}
-                        stroke={c.textPrimary}
-                        strokeWidth={2}
-                        fill={c.surfaceMid}
-                      />
-                    </React.Fragment>
-                  );
-                })()}
-
-                {/* Real Data Points and Connecting Curve */}
-                {(() => {
-                  const mapped = chartPoints.map((p) => {
-                    const x = Math.max(
-                      10,
-                      Math.min(plotAreaWidth - 14, p.xPercent * (plotAreaWidth - 28) + 14)
-                    );
-                    const fraction = Math.max(
-                      0,
-                      Math.min(1, (p.weightKg - minScale) / (maxScale - minScale))
-                    );
-                    const y = 180 - fraction * 180;
-                    return { ...p, x, y };
-                  });
-
-                  if (mapped.length === 0) {
-                    const latestFrac = Math.max(
-                      0,
-                      Math.min(1, (latestWeight - minScale) / (maxScale - minScale))
-                    );
-                    const latestY = 180 - latestFrac * 180;
-                    return (
-                      <Line
-                        x1={0}
-                        y1={latestY}
+                        y1={toY(latestWeight)}
                         x2={plotAreaWidth}
-                        y2={latestY}
+                        y2={toY(latestWeight)}
                         stroke={c.brandSecondary}
                         strokeWidth={1.5}
                         strokeDasharray="4 4"
                         opacity={0.35}
                       />
-                    );
-                  }
-
-                  if (mapped.length === 1) {
-                    const pt = mapped[0];
-                    return (
+                    ) : mapped.length === 1 ? (
                       <React.Fragment>
                         <Line
                           x1={0}
-                          y1={pt.y}
+                          y1={mapped[0].y}
                           x2={plotAreaWidth}
-                          y2={pt.y}
+                          y2={mapped[0].y}
                           stroke={c.brandSecondary}
-                          strokeWidth={2}
+                          strokeWidth={1.8}
                           strokeDasharray="4 4"
-                          opacity={0.5}
+                          opacity={0.45}
                         />
-                        <Circle cx={pt.x} cy={pt.y} r={9} fill={c.brandSecondary} opacity={0.25} />
+                        <Circle cx={mapped[0].x} cy={mapped[0].y} r={9} fill={c.brandSecondary} opacity={0.22} />
                         <Circle
-                          cx={pt.x}
-                          cy={pt.y}
+                          cx={mapped[0].x}
+                          cy={mapped[0].y}
                           r={5}
                           fill={c.brandSecondary}
                           stroke={c.surfaceMid}
                           strokeWidth={2}
                         />
                       </React.Fragment>
-                    );
-                  }
-
-                  const pathD = mapped
-                    .map((pt, i) => `${i === 0 ? 'M' : 'L'} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
-                    .join(' ');
-                  const areaD = `${pathD} L ${mapped[mapped.length - 1].x.toFixed(1)} 180 L ${mapped[0].x.toFixed(1)} 180 Z`;
-
-                  return (
-                    <React.Fragment>
-                      <Path d={areaD} fill="url(#weightGradient)" />
-                      <Path d={pathD} stroke={c.brandSecondary} strokeWidth={2.5} fill="none" />
-                      {mapped.map((pt, idx) => {
-                        const isLast = idx === mapped.length - 1;
+                    ) : (
+                      (() => {
+                        const curveD = buildSmoothPath(mapped);
+                        const areaD = `${curveD} L ${mapped[mapped.length - 1].x.toFixed(1)} ${chartH - padY} L ${mapped[0].x.toFixed(1)} ${chartH - padY} Z`;
                         return (
-                          <React.Fragment key={idx}>
-                            <Circle
-                              cx={pt.x}
-                              cy={pt.y}
-                              r={isLast ? 8 : 4.5}
-                              fill={c.brandSecondary}
-                              opacity={isLast ? 0.25 : 1}
+                          <React.Fragment>
+                            <Path d={areaD} fill="url(#weightGradient)" />
+                            <Path
+                              d={curveD}
+                              stroke={c.brandSecondary}
+                              strokeWidth={2.5}
+                              fill="none"
+                              strokeLinecap="round"
                             />
-                            <Circle
-                              cx={pt.x}
-                              cy={pt.y}
-                              r={isLast ? 5 : 3.5}
-                              fill={c.brandSecondary}
-                              stroke={c.surfaceMid}
-                              strokeWidth={1.5}
-                            />
+                            {mapped.map((pt, idx) => {
+                              const isSelected = idx === activeIdx;
+                              return (
+                                <React.Fragment key={pt.date}>
+                                  {isSelected && (
+                                    <Circle
+                                      cx={pt.x}
+                                      cy={pt.y}
+                                      r={9}
+                                      fill={c.brandSecondary}
+                                      opacity={0.22}
+                                    />
+                                  )}
+                                  <Circle
+                                    cx={pt.x}
+                                    cy={pt.y}
+                                    r={isSelected ? 5 : 3.8}
+                                    fill={isSelected ? c.brandSecondary : c.surfaceMid}
+                                    stroke={c.brandSecondary}
+                                    strokeWidth={2}
+                                  />
+                                </React.Fragment>
+                              );
+                            })}
                           </React.Fragment>
                         );
-                      })}
-                    </React.Fragment>
-                  );
-                })()}
-              </Svg>
+                      })()
+                    )}
+                  </Svg>
 
-              {/* Value Badge above the latest recorded point */}
-              {chartPoints.length > 0 && (() => {
-                const mapped = chartPoints.map((p) => {
-                  const x = Math.max(
-                    10,
-                    Math.min(plotAreaWidth - 14, p.xPercent * (plotAreaWidth - 28) + 14)
-                  );
-                  const fraction = Math.max(
-                    0,
-                    Math.min(1, (p.weightKg - minScale) / (maxScale - minScale))
-                  );
-                  const y = 180 - fraction * 180;
-                  return { ...p, x, y };
-                });
-                const lastPt = mapped[mapped.length - 1];
-                return (
-                  <View
-                    style={[
-                      styles.pointBadge,
-                      {
-                        left: Math.max(0, Math.min(plotAreaWidth - 56, lastPt.x - 28)),
-                        top: Math.max(2, lastPt.y - 30),
-                      },
-                    ]}
-                  >
-                    <Text style={styles.pointBadgeText}>{lastPt.weightKg} kg</Text>
-                  </View>
-                );
-              })()}
-            </View>
+                  {/* Interactive tap hit targets for each recorded point */}
+                  {mapped.map((pt, idx) => (
+                    <TouchableOpacity
+                      key={`hit-${pt.date}`}
+                      onPress={() => setSelectedPointIndex(idx)}
+                      activeOpacity={0.8}
+                      style={{
+                        position: 'absolute',
+                        left: pt.x - 16,
+                        top: pt.y - 16,
+                        width: 32,
+                        height: 32,
+                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${pt.weightKg} kg ngày ${formatShortDate(pt.date)}`}
+                    />
+                  ))}
+
+                  {/* Floating Value Badge above selected point */}
+                  {activePt && (
+                    <View
+                      pointerEvents="none"
+                      style={[
+                        styles.pointBadge,
+                        {
+                          left: Math.max(0, Math.min(plotAreaWidth - 96, activePt.x - 48)),
+                          top: activePt.y < 38 ? activePt.y + 12 : Math.max(2, activePt.y - 32),
+                        },
+                      ]}
+                    >
+                      <Text style={styles.pointBadgeText}>
+                        {activePt.weightKg.toFixed(1).replace('.', ',')} kg • {formatShortDate(activePt.date)}
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              );
+            })()}
           </View>
 
           {/* X-axis labels */}
-          <View style={styles.xAxisRow}>
+          <View style={styles.weightXAxisRow}>
             {timeInfo.xLabels.map((lbl) => (
               <Text key={lbl} style={styles.xAxisLabel}>{lbl}</Text>
             ))}
@@ -669,7 +784,11 @@ export function WeightStatisticsScreen({ navigation }: Props) {
         {/* ── Section: Hình ảnh tiến trình ────────────────────── */}
         <Text style={styles.sectionHeading}>Hình ảnh tiến trình</Text>
 
-        <View style={styles.progressPhotosRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.progressPhotosRow}
+        >
           <TouchableOpacity
             style={styles.addPhotoDashedBtn}
             onPress={() => navigation.navigate('RecordWeight')}
@@ -679,7 +798,40 @@ export function WeightStatisticsScreen({ navigation }: Props) {
           >
             <PlusIcon size={24} color={c.textSecondary} strokeWidth={2} />
           </TouchableOpacity>
-        </View>
+
+          {[...sortedWeightLogs].reverse().map((entry) => {
+            const parts = entry.date.split('-');
+            const shortDate = parts.length === 3 ? `${parts[2]}/${parts[1]}` : entry.date;
+            const hasCustomPhoto = Boolean(entry.photoUri);
+            return (
+              <TouchableOpacity
+                key={entry.date}
+                style={styles.progressPhotoCard}
+                onPress={() =>
+                  navigation.navigate('RecordWeight', {
+                    initialWeight: entry.weightKg,
+                    date: entry.date,
+                  })
+                }
+                activeOpacity={0.85}
+                accessibilityRole="button"
+                accessibilityLabel={`Cân nặng ${entry.weightKg} kg ngày ${shortDate}`}
+              >
+                <Image
+                  source={hasCustomPhoto ? { uri: entry.photoUri } : images.weightScale}
+                  style={hasCustomPhoto ? styles.progressPhotoImg : styles.progressDefaultImg}
+                  resizeMode={hasCustomPhoto ? 'cover' : 'contain'}
+                />
+                <View style={styles.progressPhotoOverlay}>
+                  <Text style={styles.progressPhotoWeight}>
+                    {entry.weightKg.toFixed(1).replace('.', ',')} kg
+                  </Text>
+                  <Text style={styles.progressPhotoDate}>{shortDate}</Text>
+                </View>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
 
         {/* Chia sẻ hành trình button */}
         <TouchableOpacity
@@ -719,15 +871,16 @@ export function WeightStatisticsScreen({ navigation }: Props) {
                 </Text>
               </View>
             </View>
-
-            <View style={styles.bmiTrendCol}>
-              <Text style={styles.bmiColLabel}>Xu hướng</Text>
-              <Text style={styles.bmiTrendValue}>0</Text>
-            </View>
           </View>
 
           {/* BMI Chart */}
-          <View style={styles.bmiChartArea}>
+          <View
+            style={styles.bmiChartArea}
+            onLayout={(e) => {
+              const w = e.nativeEvent.layout.width;
+              if (w > 60) setBmiPlotWidth(w - 40);
+            }}
+          >
             <Text style={styles.bmiRightHeader}>BMI</Text>
 
             {bmiTicks.map((tick) => (
@@ -739,22 +892,100 @@ export function WeightStatisticsScreen({ navigation }: Props) {
               </View>
             ))}
 
-            {/* Plotted circle at current BMI (~17.3) */}
-            <View
-              style={[
-                styles.bmiPlotMarker,
-                {
-                  bottom: Math.max(0, Math.min(140, ((bmiValue - minBmiTick) / (maxBmiTick - minBmiTick)) * 140)),
-                },
-              ]}
-            >
-              <View style={styles.bmiMarkerHollowDot} />
-            </View>
+            {/* SVG BMI Trend Curve + Current BMI Badge */}
+            {(() => {
+              const chartH = 160;
+              const padY = 8;
+              const usableH = chartH - padY * 2;
+              const range = Math.max(0.5, maxBmiTick - minBmiTick);
+              const toY = (val: number) => {
+                const frac = Math.max(0, Math.min(1, (val - minBmiTick) / range));
+                return padY + (1 - frac) * usableH;
+              };
+              const mapped = bmiPoints.map((p) => ({
+                ...p,
+                x: Math.max(12, Math.min(bmiPlotWidth - 14, p.xPercent * (bmiPlotWidth - 28) + 14)),
+                y: toY(p.bmi),
+              }));
+              const activePt =
+                mapped.length > 0
+                  ? { x: mapped[mapped.length - 1].x, y: mapped[mapped.length - 1].y, bmi: mapped[mapped.length - 1].bmi }
+                  : { x: 24, y: toY(bmiValue), bmi: bmiValue };
+
+              return (
+                <View style={styles.bmiSvgOverlay} pointerEvents="none">
+                  <Svg width={bmiPlotWidth} height={chartH}>
+                    {mapped.length === 0 ? (
+                      <React.Fragment>
+                        <Circle cx={activePt.x} cy={activePt.y} r={8} fill={bmiStatus.color} opacity={0.2} />
+                        <Circle
+                          cx={activePt.x}
+                          cy={activePt.y}
+                          r={5}
+                          stroke={bmiStatus.color}
+                          strokeWidth={2.5}
+                          fill={c.surfaceMid}
+                        />
+                      </React.Fragment>
+                    ) : mapped.length === 1 ? (
+                      <React.Fragment>
+                        <Circle cx={mapped[0].x} cy={mapped[0].y} r={8} fill={bmiStatus.color} opacity={0.2} />
+                        <Circle
+                          cx={mapped[0].x}
+                          cy={mapped[0].y}
+                          r={5}
+                          stroke={bmiStatus.color}
+                          strokeWidth={2.5}
+                          fill={c.surfaceMid}
+                        />
+                      </React.Fragment>
+                    ) : (
+                      <React.Fragment>
+                        <Path
+                          d={buildSmoothPath(mapped)}
+                          stroke={bmiStatus.color}
+                          strokeWidth={2.2}
+                          fill="none"
+                          strokeLinecap="round"
+                        />
+                        {mapped.map((pt, idx) => (
+                          <Circle
+                            key={pt.date}
+                            cx={pt.x}
+                            cy={pt.y}
+                            r={idx === mapped.length - 1 ? 5 : 3.5}
+                            stroke={bmiStatus.color}
+                            strokeWidth={2}
+                            fill={idx === mapped.length - 1 ? bmiStatus.color : c.surfaceMid}
+                          />
+                        ))}
+                      </React.Fragment>
+                    )}
+                  </Svg>
+
+                  {/* Compact Current BMI Badge */}
+                  <View
+                    style={[
+                      styles.pointBadge,
+                      {
+                        backgroundColor: bmiStatus.color,
+                        left: Math.max(0, Math.min(bmiPlotWidth - 68, activePt.x - 34)),
+                        top: activePt.y < 34 ? activePt.y + 10 : Math.max(2, activePt.y - 30),
+                      },
+                    ]}
+                  >
+                    <Text style={styles.pointBadgeText}>
+                      BMI {activePt.bmi.toFixed(1).replace('.', ',')}
+                    </Text>
+                  </View>
+                </View>
+              );
+            })()}
           </View>
 
-          {/* X-axis months: 04 05 06 07 08 09 10 11 12 01 02 03 */}
+          {/* X-axis aligned with active timeframe */}
           <View style={styles.bmiXAxisRow}>
-            {['04', '05', '06', '07', '08', '09', '10', '11', '12', '01', '02', '03'].map((m) => (
+            {timeInfo.xLabels.map((m) => (
               <Text key={m} style={styles.bmiXAxisLabel}>{m}</Text>
             ))}
           </View>
@@ -802,6 +1033,8 @@ export function WeightStatisticsScreen({ navigation }: Props) {
             ? sortedWeightLogs[sortedWeightLogs.length - 1].date.split('-').reverse().join('/')
             : undefined
         }
+        startPhotoUri={sortedWeightLogs[0]?.photoUri}
+        currentPhotoUri={sortedWeightLogs[sortedWeightLogs.length - 1]?.photoUri}
       />
     </View>
   );
@@ -899,18 +1132,36 @@ function createStyles(theme: ThemeContextValue) {
     },
     chartCard: {
       backgroundColor: c.surfaceMid,
-      borderRadius: 16,
+      borderRadius: 18,
       borderColor: c.border,
       marginHorizontal: 16,
-      padding: 16,
+      padding: 18,
       overflow: 'hidden',
       position: 'relative',
       marginBottom: 16,
     },
+    weightTargetPill: {
+      marginLeft: 'auto',
+      backgroundColor: c.surfaceHigh,
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 12,
+    },
+    weightTargetPillText: {
+      color: c.textSecondary,
+      fontSize: 11,
+      fontWeight: '600',
+    },
+    weightSubStatus: {
+      fontSize: 12,
+      fontWeight: '600',
+      marginTop: 2,
+    },
     chartPlotArea: {
-      height: 180,
+      height: 176,
       position: 'relative',
       justifyContent: 'space-between',
+      marginTop: 12,
     },
     gridRow: {
       flexDirection: 'row',
@@ -928,14 +1179,26 @@ function createStyles(theme: ThemeContextValue) {
       borderWidth: 0.5,
       borderColor: c.surfaceBorder,
       borderStyle: 'dashed',
-      marginLeft: 6,
     },
     chartSvgOverlay: {
       position: 'absolute',
-      left: 32,
+      left: 0,
       top: 0,
       bottom: 0,
-      right: 6,
+      right: 40,
+    },
+    bmiSvgOverlay: {
+      position: 'absolute',
+      left: 0,
+      top: 0,
+      bottom: 0,
+      right: 40,
+    },
+    weightXAxisRow: {
+      flexDirection: 'row',
+      justifyContent: 'space-between',
+      paddingRight: 40,
+      marginTop: 10,
     },
     pointBadge: {
       position: 'absolute',
@@ -1138,12 +1401,15 @@ function createStyles(theme: ThemeContextValue) {
       fontWeight: '600',
     },
     progressPhotosRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
       paddingHorizontal: 16,
-      marginBottom: 8,
+      marginBottom: 14,
     },
     addPhotoDashedBtn: {
-      width: 76,
-      height: 76,
+      width: 82,
+      height: 102,
       borderRadius: 16,
       borderWidth: 1.5,
       borderColor: c.surfaceBorder,
@@ -1151,6 +1417,47 @@ function createStyles(theme: ThemeContextValue) {
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: c.surfaceMid,
+    },
+    progressPhotoCard: {
+      width: 82,
+      height: 102,
+      borderRadius: 16,
+      overflow: 'hidden',
+      backgroundColor: c.surfaceHigh,
+      borderWidth: 1,
+      borderColor: c.surfaceBorder,
+      alignItems: 'center',
+      justifyContent: 'center',
+      position: 'relative',
+    },
+    progressPhotoImg: {
+      width: '100%',
+      height: '100%',
+    },
+    progressDefaultImg: {
+      width: 54,
+      height: 54,
+      marginBottom: 22,
+    },
+    progressPhotoOverlay: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      bottom: 0,
+      backgroundColor: 'rgba(16, 12, 26, 0.72)',
+      paddingVertical: 4,
+      paddingHorizontal: 6,
+      alignItems: 'center',
+    },
+    progressPhotoWeight: {
+      color: '#FFFFFF',
+      fontSize: 11,
+      fontWeight: '700',
+    },
+    progressPhotoDate: {
+      color: 'rgba(255, 255, 255, 0.8)',
+      fontSize: 9.5,
+      fontWeight: '500',
     },
     shareJourneyBtn: {
       backgroundColor: c.brandPrimary,

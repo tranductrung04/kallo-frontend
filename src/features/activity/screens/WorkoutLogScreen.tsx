@@ -176,7 +176,7 @@ export function WorkoutLogScreen({ navigation }: Props) {
                 { backgroundColor: isDark ? '#1C162E' : c.surfaceHigh },
               ]}
             >
-              <FlameIcon size={36} color={c.brandPrimary} />
+              <FlameIcon size={36} color={c.border} />
             </View>
 
             <Text

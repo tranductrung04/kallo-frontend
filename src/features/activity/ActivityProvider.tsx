@@ -142,6 +142,14 @@ function toWeightLogItem(res: WeightLogResponse): WeightLogItem {
   };
 }
 
+function sortWeightLogsDesc(logs: WeightLogItem[]): WeightLogItem[] {
+  return [...logs].sort((a, b) => {
+    const ta = a.loggedAt || a.date || '';
+    const tb = b.loggedAt || b.date || '';
+    return tb.localeCompare(ta);
+  });
+}
+
 const ActivityContext = createContext<ActivityContextValue | null>(null);
 
 export function ActivityProvider({ children }: React.PropsWithChildren) {
@@ -242,7 +250,18 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
 
         let updatedWeightLogs = [...prev.weightLogs];
         if (weightsRes.status === 'fulfilled' && Array.isArray(weightsRes.value)) {
-          updatedWeightLogs = weightsRes.value.map(toWeightLogItem);
+          updatedWeightLogs = sortWeightLogsDesc(
+            weightsRes.value.map((resItem) => {
+              const mapped = toWeightLogItem(resItem);
+              const localMatch = prev.weightLogs.find(
+                (w) =>
+                  w.id === mapped.id ||
+                  (mapped.clientUuid && w.clientUuid === mapped.clientUuid) ||
+                  w.date === mapped.date
+              );
+              return localMatch?.photoUri ? { ...mapped, photoUri: localMatch.photoUri } : mapped;
+            })
+          );
         }
 
         const newSyncStatus = { ...prev.syncStatus };
@@ -318,8 +337,21 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
   const refreshWeightLogs = useCallback(async () => {
     try {
       const res = await getWeightLogs();
-      const items = res.map(toWeightLogItem);
-      setState((prev) => ({ ...prev, weightLogs: items }));
+      setState((prev) => {
+        const items = sortWeightLogsDesc(
+          res.map((resItem) => {
+            const mapped = toWeightLogItem(resItem);
+            const localMatch = prev.weightLogs.find(
+              (w) =>
+                w.id === mapped.id ||
+                (mapped.clientUuid && w.clientUuid === mapped.clientUuid) ||
+                w.date === mapped.date
+            );
+            return localMatch?.photoUri ? { ...mapped, photoUri: localMatch.photoUri } : mapped;
+          })
+        );
+        return { ...prev, weightLogs: items };
+      });
     } catch (err) {
       const msg = getActivityApiErrorMessage(err);
       setState((prev) => ({ ...prev, error: msg }));
@@ -726,7 +758,12 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
 
   // ── Weight Logs ───────────────────────────────────────────────
   const addWeightLog = useCallback(
-    async (weightKg: number, date = todayKey(), note?: string): Promise<WeightLogItem | null> => {
+    async (
+      weightKg: number,
+      date = todayKey(),
+      note?: string,
+      photoUri?: string
+    ): Promise<WeightLogItem | null> => {
       if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 300) return null;
       const clientUuid = randomUUID();
       const loggedAt = date === todayKey() ? new Date().toISOString() : `${date}T12:00:00.000Z`;
@@ -739,21 +776,27 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         loggedAt,
         date,
         note,
+        photoUri,
       };
 
       setState((prev) => ({
         ...prev,
-        weightLogs: [localItem, ...prev.weightLogs.filter((w) => w.date !== date)],
+        weightLogs: sortWeightLogsDesc([localItem, ...prev.weightLogs.filter((w) => w.date !== date)]),
         error: null,
       }));
 
       const payload = { clientUuid, weightKg, loggedAt, note };
       try {
         const res = await createWeightLog(payload);
-        const savedItem = toWeightLogItem(res);
+        const savedItem: WeightLogItem = {
+          ...toWeightLogItem(res),
+          ...(photoUri ? { photoUri } : {}),
+        };
         setState((prev) => ({
           ...prev,
-          weightLogs: prev.weightLogs.map((w) => (w.clientUuid === clientUuid ? savedItem : w)),
+          weightLogs: sortWeightLogsDesc(
+            prev.weightLogs.map((w) => (w.clientUuid === clientUuid ? savedItem : w))
+          ),
         }));
         return savedItem;
       } catch (err) {

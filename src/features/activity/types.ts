@@ -86,6 +86,7 @@ export type WeightLogItem = {
   loggedAt: string;
   date: string;
   note?: string;
+  photoUri?: string;
 };
 
 export type ActivityState = {
@@ -161,7 +162,7 @@ export type ActivityContextValue = {
   // Enhanced API actions
   refreshActivities: () => Promise<void>;
   refreshWeightLogs: () => Promise<void>;
-  addWeightLog: (weightKg: number, date?: string, note?: string) => Promise<WeightLogItem | null>;
+  addWeightLog: (weightKg: number, date?: string, note?: string, photoUri?: string) => Promise<WeightLogItem | null>;
   updateWeightLog: (id: string, weightKg: number, date?: string, note?: string) => Promise<WeightLogItem | null>;
   deleteWeightLog: (id: string) => Promise<boolean>;
   fetchSummary: (params?: { date?: string; from?: string; to?: string }) => Promise<DailyActivityStats[]>;

@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Dimensions,
+  Image,
   Modal,
   Platform,
   Share,
@@ -12,6 +13,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Path } from 'react-native-svg';
+import { images } from '@/assets/images';
 import { CloseXIcon, QrCodeIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 
@@ -24,6 +26,8 @@ export type ShareJourneyModalProps = {
   currentWeight?: number;
   startDate?: string;
   currentDate?: string;
+  startPhotoUri?: string;
+  currentPhotoUri?: string;
 };
 
 // Silhouette of a person matching the design
@@ -54,6 +58,8 @@ export function ShareJourneyModal({
   currentWeight,
   startDate,
   currentDate,
+  startPhotoUri,
+  currentPhotoUri,
 }: ShareJourneyModalProps) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
@@ -200,14 +206,28 @@ export function ShareJourneyModal({
                 ]}
               >
                 <View style={styles.silhouetteWrapper}>
-                  <PersonSilhouetteSvg
-                    size={82}
-                    color={
-                      isLightTemplate
-                        ? 'rgba(123, 79, 224, 0.28)'
-                        : 'rgba(255, 255, 255, 0.22)'
-                    }
-                  />
+                  {startPhotoUri ? (
+                    <Image
+                      source={{ uri: startPhotoUri }}
+                      style={styles.personPhoto}
+                      resizeMode="cover"
+                    />
+                  ) : initialWeight ? (
+                    <Image
+                      source={images.weightScale}
+                      style={styles.personDefaultPhoto}
+                      resizeMode="contain"
+                    />
+                  ) : (
+                    <PersonSilhouetteSvg
+                      size={82}
+                      color={
+                        isLightTemplate
+                          ? 'rgba(123, 79, 224, 0.28)'
+                          : 'rgba(255, 255, 255, 0.22)'
+                      }
+                    />
+                  )}
                 </View>
                 <View
                   style={[
@@ -256,14 +276,28 @@ export function ShareJourneyModal({
                 ]}
               >
                 <View style={styles.silhouetteWrapper}>
-                  <PersonSilhouetteSvg
-                    size={82}
-                    color={
-                      isLightTemplate
-                        ? 'rgba(123, 79, 224, 0.28)'
-                        : 'rgba(255, 255, 255, 0.22)'
-                    }
-                  />
+                  {currentPhotoUri ? (
+                    <Image
+                      source={{ uri: currentPhotoUri }}
+                      style={styles.personPhoto}
+                      resizeMode="cover"
+                    />
+                  ) : currentWeight ? (
+                    <Image
+                      source={images.weightScale}
+                      style={styles.personDefaultPhoto}
+                      resizeMode="contain"
+                    />
+                  ) : (
+                    <PersonSilhouetteSvg
+                      size={82}
+                      color={
+                        isLightTemplate
+                          ? 'rgba(123, 79, 224, 0.28)'
+                          : 'rgba(255, 255, 255, 0.22)'
+                      }
+                    />
+                  )}
                 </View>
                 <View
                   style={[
@@ -517,5 +551,15 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     fontFamily: 'PlusJakartaSans_700Bold',
+  },
+  personPhoto: {
+    ...StyleSheet.absoluteFill,
+    width: '100%',
+    height: '100%',
+    borderRadius: 12,
+  },
+  personDefaultPhoto: {
+    width: 72,
+    height: 72,
   },
 });

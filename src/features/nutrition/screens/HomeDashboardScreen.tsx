@@ -28,7 +28,6 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getHealthProfile,
-  recalculateHealthProfile,
   type HealthProfileResponse,
 } from '@/features/health-profile/api';
 import type { MainTabParamList, RootStackParamList } from '@/navigation/types';
@@ -125,7 +124,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
   );
 
   const [healthProfile, setHealthProfile] = useState<HealthProfileResponse | null>(null);
-  const [recalculating, setRecalculating] = useState(false);
 
   const lastProfileFetchRef = useRef<number>(0);
 
@@ -175,38 +173,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const root = navigation.getParent() as RootNavigation | undefined;
   const { showAlert } = useAlert();
 
-
-  const handleRecalculate = async () => {
-    setRecalculating(true);
-    try {
-      const updated = await recalculateHealthProfile();
-      setHealthProfile(updated);
-      await AsyncStorage.setItem('@kallo/health-profile', JSON.stringify(updated));
-
-      if (updated.goalAdvice === 'TARGET_REACHED') {
-        showAlert({
-          variant: 'success',
-          title: '🎉 Chúc mừng bạn đã chạm đích!',
-          message:
-            'Bạn đã đạt mốc cân nặng mục tiêu thành công! Kallo đã tự động điều chỉnh kế hoạch sang "Duy trì cân nặng" để bảo toàn vóc dáng.',
-        });
-      } else {
-        showAlert({
-          variant: 'success',
-          title: 'Tối ưu lại Calo thành công',
-          message: `Mục tiêu dinh dưỡng mới: ${Math.round(updated.dailyCalorieGoal)} kcal/ngày (TDEE: ${Math.round(updated.tdee)} kcal).`,
-        });
-      }
-    } catch (err) {
-      showAlert({
-        variant: 'danger',
-        title: 'Lỗi',
-        message: 'Không thể tính toán lại lúc này. Vui lòng thử lại sau.',
-      });
-    } finally {
-      setRecalculating(false);
-    }
-  };
 
   const isStepConnected =
     activityState.syncStatus.healthConnect === 'CONNECTED' ||
@@ -302,8 +268,35 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const [activeMacroPage, setActiveMacroPage] = useState(0);
   const macroCardWidth = screenWidth - spacing.lg * 2;
 
-  // Cân nặng hiện tại: Ưu tiên cân nặng mới nhất từ Health Profile hoặc nhật ký
-  const currentWeight = healthProfile?.latestLoggedWeightKg ?? healthProfile?.weightKg ?? summary.weightKg ?? 60;
+  // Danh sách cân nặng đã chuẩn hóa theo ngày (cũ -> mới) để vẽ biểu đồ xu hướng
+  const dashboardWeightPoints = useMemo(() => {
+    const raw: Array<{ date?: string; loggedAt?: string; weightKg: number }> =
+      activityState.weightLogs && activityState.weightLogs.length > 0
+        ? activityState.weightLogs
+        : state.weightLogs || [];
+    const chronological = [...raw].sort((a, b) =>
+      (a.loggedAt || a.date || '').localeCompare(b.loggedAt || b.date || '')
+    );
+    const map = new Map<string, number>();
+    for (const item of chronological) {
+      const d = item.date || (item.loggedAt ? item.loggedAt.split('T')[0] : '');
+      if (d) map.set(d, Number(item.weightKg));
+    }
+    return Array.from(map.entries())
+      .map(([date, weightKg]) => ({ date, weightKg }))
+      .sort((a, b) => a.date.localeCompare(b.date));
+  }, [activityState.weightLogs, state.weightLogs]);
+
+  // Cân nặng hiện tại: Ưu tiên bản ghi mới nhất, sau đó tới Health Profile
+  const currentWeight =
+    dashboardWeightPoints.length > 0
+      ? dashboardWeightPoints[dashboardWeightPoints.length - 1].weightKg
+      : healthProfile?.latestLoggedWeightKg ?? healthProfile?.weightKg ?? summary.weightKg ?? 60;
+
+  const dashboardTargetWeight =
+    (healthProfile?.targetWeightKg && Number(healthProfile.targetWeightKg) > 0
+      ? Number(healthProfile.targetWeightKg)
+      : undefined) ?? state.goals.targetWeightKg;
 
   // Chiều rộng biểu đồ = màn hình − padding màn hình − padding card (mỗi bên)
   const weightChartWidth = screenWidth - (spacing.lg + spacing.md) * 2;
@@ -579,52 +572,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
               })}
             </View>
           </View>
-
-          {/* ── Recalculate Recommendation Banner ────────────────────────── */}
-          {healthProfile?.recalculationRecommended && (
-            <View
-              style={{
-                marginHorizontal: 16,
-                marginBottom: 16,
-                padding: 14,
-                borderRadius: 16,
-                backgroundColor: colors.brandSoftTint,
-                borderWidth: 1,
-                borderColor: colors.brandPrimary,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 12,
-              }}
-            >
-              <View style={{ flex: 1, gap: 4 }}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <LightningIcon size={16} color={colors.brandPrimary} />
-                  <AppText variant="labelLg" style={{ color: colors.brandPrimary, fontWeight: '700' }}>
-                    Đề xuất cập nhật Calo
-                  </AppText>
-                </View>
-                <AppText variant="caption" color={colors.textSecondary}>
-                  Cân nặng mới nhất ({healthProfile.latestLoggedWeightKg} kg) đã thay đổi. Bạn có muốn cập nhật lại chỉ số Calo & TDEE theo cân nặng mới?
-                </AppText>
-              </View>
-              <TouchableOpacity
-                onPress={handleRecalculate}
-                disabled={recalculating}
-                style={{
-                  paddingVertical: 8,
-                  paddingHorizontal: 14,
-                  backgroundColor: colors.brandPrimary,
-                  borderRadius: 10,
-                  opacity: recalculating ? 0.7 : 1,
-                }}
-              >
-                <AppText variant="labelMd" style={{ color: '#FFFFFF', fontWeight: '600' }}>
-                  {recalculating ? 'Đang tính...' : 'Áp dụng'}
-                </AppText>
-              </TouchableOpacity>
-            </View>
-          )}
 
           {/* ── 3. Mục tiêu calo (Calorie Target) ────────────────────────── */}
           <View style={styles.calorieSection}>
@@ -1096,7 +1043,12 @@ export function HomeDashboardScreen({ navigation }: Props) {
             </View>
 
             <View style={styles.weightChartContainer}>
-              <WeightChart width={weightChartWidth} weight={currentWeight} />
+              <WeightChart
+                width={weightChartWidth}
+                weight={currentWeight}
+                targetWeight={dashboardTargetWeight}
+                points={dashboardWeightPoints}
+              />
             </View>
           </AppCard>
 
