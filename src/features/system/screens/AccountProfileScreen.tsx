@@ -62,7 +62,6 @@ import {
   updateAvatar,
   updateMe,
 } from "@/features/auth/api";
-import { API_BASE_URL } from "@/services/api/client";
 import { useNutrition } from "@/features/nutrition/NutritionProvider";
 import { useOfflineSync } from "@/services/offline";
 import {
@@ -104,7 +103,7 @@ export function AccountProfileScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const isDark = theme.scheme === "dark";
-  const { signOut, user, refreshUser, isDemoMode } = useAuth();
+  const { signOut, user, refreshUser } = useAuth();
   const { state: nutritionState } = useNutrition();
   const { isOnline, pendingCount, syncNow, toggleOnlineStatus } =
     useOfflineSync();
@@ -1542,42 +1541,6 @@ export function AccountProfileScreen({ navigation }: Props) {
                 </View>
                 <AppText variant="bodySm" color={theme.colors.textSecondary}>
                   ›
-                </AppText>
-              </TouchableOpacity>
-
-              {/* Data Mode Info */}
-              <TouchableOpacity
-                style={styles.settingsRowItem}
-                onPress={() => {
-                  showAlert({
-                    variant: "info",
-                    title: "Chế độ dữ liệu ứng dụng",
-                    message: isDemoMode
-                      ? "Ứng dụng đang chạy ở Chế độ Demo (Offline) với dữ liệu giả lập.\nĐể chuyển sang backend thật, chạy: npm run env:dev"
-                      : `Ứng dụng đang kết nối với máy chủ Backend thật:\n${API_BASE_URL}\n\nĐể chuyển sang demo, chạy: npm run env:demo`,
-                  });
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
-                >
-                  <GlobeIcon size={18} color={theme.colors.brandPrimary} />
-                  <AppText variant="bodyMd">Chế độ dữ liệu</AppText>
-                </View>
-                <AppText
-                  variant="caption"
-                  color={
-                    isDemoMode
-                      ? theme.colors.vipStreak
-                      : theme.colors.quickScanner
-                  }
-                  style={{ fontWeight: "600" }}
-                >
-                  {isDemoMode ? "Bản Demo (Offline)" : "Backend Thật"}
                 </AppText>
               </TouchableOpacity>
 

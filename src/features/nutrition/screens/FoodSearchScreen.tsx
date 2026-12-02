@@ -47,6 +47,10 @@ const CATEGORY_CHIPS: Array<{ key: FoodCategory | null; label: string }> = [
   { key: 'OTHER', label: FOOD_CATEGORY_LABELS.OTHER },
 ];
 
+function getCurrentHourSlot(): string {
+  return `${String(new Date().getHours()).padStart(2, '0')}:00`;
+}
+
 export function FoodSearchScreen({ navigation, route }: Props) {
   const theme = useTheme();
   const styles = useMemo(() => createStyles(theme), [theme]);
@@ -54,9 +58,9 @@ export function FoodSearchScreen({ navigation, route }: Props) {
 
   const initialDate = route.params?.date === 'today' || !route.params?.date ? todayKey() : route.params.date;
   const [date, setDate] = useState(initialDate);
-  const [selectedHour, setSelectedHour] = useState(route.params.hour || '11:00');
+  const [selectedHour, setSelectedHour] = useState(route.params?.hour || getCurrentHourSlot());
   const [meal, setMeal] = useState<MealSlot>(
-    route.params.meal || getMealSlotForHour(selectedHour)
+    route.params?.meal || getMealSlotForHour(selectedHour)
   );
 
   const [query, setQuery] = useState('');
