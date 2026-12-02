@@ -24,6 +24,7 @@ import {
 import { useTheme, type ThemeContextValue } from '@/theme';
 import type { Badge } from '../types';
 import { getBadgeVisualConfig } from '../utils';
+import { BadgeIcon } from './BadgeIcon';
 
 interface BadgeDetailBottomSheetProps {
   visible: boolean;
@@ -46,23 +47,7 @@ export function BadgeDetailBottomSheet({
 
   const renderBadgeIcon = () => {
     const iconColor = badge.isUnlocked ? '#FFFFFF' : c.textDisabled;
-    switch (visuals.iconName) {
-      case 'book-open':
-        return <BookOpenIcon size={52} color={iconColor} />;
-      case 'flame':
-        return <FlameIcon size={54} color={iconColor} />;
-      case 'users':
-        return <UsersIcon size={52} color={iconColor} />;
-      case 'calendar':
-        return <CalendarIcon size={50} color={iconColor} />;
-      case 'crown':
-        return <CrownIcon size={52} color={iconColor} />;
-      case 'badge-check':
-        return <BadgeCheckIcon size={52} color={iconColor} />;
-      case 'trophy':
-      default:
-        return <TrophyIcon size={52} color={iconColor} />;
-    }
+    return <BadgeIcon name={visuals.iconName} size={52} color={iconColor} />;
   };
 
   return (

@@ -34,6 +34,7 @@ import type { RootStackParamList } from '@/navigation/types';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useGamification } from '../GamificationProvider';
 import { getBadgeVisualConfig } from '../utils';
+import { BadgeIcon } from '../components/BadgeIcon';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameHub'>;
 
@@ -573,21 +574,11 @@ export function GameHubScreen({ navigation }: Props) {
                         },
                       ]}
                     >
-                      {visuals.iconName === 'flame' ? (
-                        <FlameIcon size={24} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      ) : visuals.iconName === 'book-open' ? (
-                        <BookOpenIcon size={24} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      ) : visuals.iconName === 'users' ? (
-                        <UsersIcon size={24} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      ) : visuals.iconName === 'calendar' ? (
-                        <CalendarIcon size={22} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      ) : visuals.iconName === 'crown' ? (
-                        <CrownIcon size={24} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      ) : visuals.iconName === 'badge-check' ? (
-                        <BadgeCheckIcon size={24} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      ) : (
-                        <TrophyIcon size={24} color={isUnlocked ? '#FFFFFF' : c.textDisabled} />
-                      )}
+                      <BadgeIcon
+                        name={visuals.iconName}
+                        size={24}
+                        color={isUnlocked ? '#FFFFFF' : c.textDisabled}
+                      />
                       {isUnlocked ? (
                         <View style={styles.checkCircle}>
                           <AppText style={styles.checkText}>✓</AppText>

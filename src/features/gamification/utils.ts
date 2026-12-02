@@ -1,5 +1,6 @@
 import type {
   Badge,
+  BadgeIconName,
   Challenge,
   Friend,
   FriendRequest,
@@ -23,7 +24,7 @@ export function checkDailyGoalAchieved(
 }
 
 export interface BadgeVisualConfig {
-  iconName: 'book-open' | 'flame' | 'users' | 'calendar' | 'trophy' | 'crown' | 'badge-check';
+  iconName: BadgeIconName;
   primaryColor: string;
   secondaryColor: string;
   darkCanvasColor: string;
@@ -33,115 +34,136 @@ export interface BadgeVisualConfig {
   pointsText: string;
 }
 
-export function getBadgeVisualConfig(badge: Badge): BadgeVisualConfig {
+type BadgePalette = Omit<BadgeVisualConfig, 'condition' | 'pointsText'>;
+
+export const BADGE_VISUAL_BY_ICON_KEY: Record<BadgeIconName, BadgePalette> = {
+  'book-open': {
+    iconName: 'book-open',
+    primaryColor: '#06B6D4',
+    secondaryColor: '#0284C7',
+    darkCanvasColor: '#0E7490',
+    glowColor: 'rgba(6, 182, 212, 0.35)',
+    glyph: '📝',
+  },
+  flame: {
+    iconName: 'flame',
+    primaryColor: '#F97316',
+    secondaryColor: '#EA580C',
+    darkCanvasColor: '#9A3412',
+    glowColor: 'rgba(249, 115, 22, 0.35)',
+    glyph: '🔥',
+  },
+  calendar: {
+    iconName: 'calendar',
+    primaryColor: '#10B981',
+    secondaryColor: '#059669',
+    darkCanvasColor: '#065F46',
+    glowColor: 'rgba(16, 185, 129, 0.35)',
+    glyph: '📅',
+  },
+  crown: {
+    iconName: 'crown',
+    primaryColor: '#E11D48',
+    secondaryColor: '#BE123C',
+    darkCanvasColor: '#881337',
+    glowColor: 'rgba(225, 29, 72, 0.35)',
+    glyph: '👑',
+  },
+  users: {
+    iconName: 'users',
+    primaryColor: '#8B5CF6',
+    secondaryColor: '#6D28D9',
+    darkCanvasColor: '#4C1D95',
+    glowColor: 'rgba(139, 92, 246, 0.35)',
+    glyph: '👥',
+  },
+  trophy: {
+    iconName: 'trophy',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#D97706',
+    darkCanvasColor: '#78350F',
+    glowColor: 'rgba(245, 158, 11, 0.35)',
+    glyph: '🏆',
+  },
+  'badge-check': {
+    iconName: 'badge-check',
+    primaryColor: '#6366F1',
+    secondaryColor: '#4338CA',
+    darkCanvasColor: '#312E81',
+    glowColor: 'rgba(99, 102, 241, 0.35)',
+    glyph: '⭐',
+  },
+  target: {
+    iconName: 'target',
+    primaryColor: '#14B8A6',
+    secondaryColor: '#0D9488',
+    darkCanvasColor: '#115E59',
+    glowColor: 'rgba(20, 184, 166, 0.35)',
+    glyph: '🎯',
+  },
+  droplets: {
+    iconName: 'droplets',
+    primaryColor: '#0EA5E9',
+    secondaryColor: '#0284C7',
+    darkCanvasColor: '#075985',
+    glowColor: 'rgba(14, 165, 233, 0.35)',
+    glyph: '💧',
+  },
+  dumbbell: {
+    iconName: 'dumbbell',
+    primaryColor: '#EC4899',
+    secondaryColor: '#DB2777',
+    darkCanvasColor: '#831843',
+    glowColor: 'rgba(236, 72, 153, 0.35)',
+    glyph: '🏋️',
+  },
+};
+
+const LEGACY_BADGE_ICON_ALIASES: Record<string, BadgeIconName> = {
+  'first-log': 'book-open',
+  'streak-7': 'flame',
+  'streak-30': 'calendar',
+  'streak-100': 'crown',
+  'first-friend': 'users',
+  'challenger-1': 'trophy',
+  'challenger-5': 'badge-check',
+  'weight-goal-reached': 'target',
+  local_fire_department: 'flame',
+  water_drop: 'droplets',
+  emoji_events: 'trophy',
+  military_tech: 'crown',
+  verified: 'badge-check',
+  restaurant: 'book-open',
+  directions_run: 'dumbbell',
+};
+
+export function resolveCanonicalBadgeIconKey(badge: Badge): BadgeIconName {
+  const candidates = [badge.iconKey, badge.iconName];
+  for (const raw of candidates) {
+    if (!raw) continue;
+    const key = raw.trim().toLowerCase();
+    if (key in BADGE_VISUAL_BY_ICON_KEY) return key as BadgeIconName;
+    if (key in LEGACY_BADGE_ICON_ALIASES) return LEGACY_BADGE_ICON_ALIASES[key];
+  }
+
   const code = (badge.code || '').toUpperCase();
   const id = (badge.id || '').toLowerCase();
+  if (code === 'FIRST_LOG' || id === 'badge-first-log') return 'book-open';
+  if (code === 'STREAK_7' || id === 'badge-streak-7' || id === 'streak-7') return 'flame';
+  if (code === 'STREAK_30' || id === 'badge-streak-30' || id.includes('30')) return 'calendar';
+  if (code === 'STREAK_100' || id === 'badge-streak-100' || id.includes('100')) return 'crown';
+  if (code === 'FIRST_FRIEND' || id === 'badge-first-friend' || id.includes('friend')) return 'users';
+  if (code === 'CHALLENGER_5' || code === 'CHALLENGER_5STAR' || id.includes('5star')) return 'badge-check';
+  if (code === 'CHALLENGER_1' || code === 'CHALLENGER' || id === 'badge-challenger') return 'trophy';
+  if (code === 'WEIGHT_GOAL_REACHED' || id.includes('weight')) return 'target';
+  return 'trophy';
+}
 
-  // 1. First Log: Book/Diary - Cyan/Sky
-  if (code === 'FIRST_LOG' || id === 'badge-first-log') {
-    return {
-      iconName: 'book-open',
-      primaryColor: '#06B6D4',
-      secondaryColor: '#0284C7',
-      darkCanvasColor: '#0E7490',
-      glowColor: 'rgba(6, 182, 212, 0.35)',
-      glyph: '📝',
-      condition: badge.condition || '1 lần ghi nhật ký',
-      pointsText: `+${badge.points || 10} đ`,
-    };
-  }
-
-  // 2. Streak 7: Flame - Amber/Orange
-  if (code === 'STREAK_7' || id === 'badge-streak-7' || id === 'streak-7') {
-    return {
-      iconName: 'flame',
-      primaryColor: '#F97316',
-      secondaryColor: '#EA580C',
-      darkCanvasColor: '#9A3412',
-      glowColor: 'rgba(249, 115, 22, 0.35)',
-      glyph: '🔥',
-      condition: badge.condition || '7 ngày liên tiếp',
-      pointsText: `+${badge.points || 20} đ`,
-    };
-  }
-
-  // 3. First Friend: Users - Purple/Violet
-  if (code === 'FIRST_FRIEND' || id === 'badge-first-friend' || id.includes('friend')) {
-    return {
-      iconName: 'users',
-      primaryColor: '#8B5CF6',
-      secondaryColor: '#6D28D9',
-      darkCanvasColor: '#4C1D95',
-      glowColor: 'rgba(139, 92, 246, 0.35)',
-      glyph: '👥',
-      condition: badge.condition || 'Kết bạn với 1 người',
-      pointsText: `+${badge.points || 10} đ`,
-    };
-  }
-
-  // 4. Streak 30: Calendar - Emerald Green
-  if (code === 'STREAK_30' || id === 'badge-streak-30' || id.includes('30')) {
-    return {
-      iconName: 'calendar',
-      primaryColor: '#10B981',
-      secondaryColor: '#059669',
-      darkCanvasColor: '#065F46',
-      glowColor: 'rgba(16, 185, 129, 0.35)',
-      glyph: '📅',
-      condition: badge.condition || '30 ngày liên tiếp',
-      pointsText: `+${badge.points || 50} đ`,
-    };
-  }
-
-  // 5. Challenger: Trophy - Amber/Gold
-  if (code === 'CHALLENGER' || id === 'badge-challenger') {
-    return {
-      iconName: 'trophy',
-      primaryColor: '#F59E0B',
-      secondaryColor: '#D97706',
-      darkCanvasColor: '#78350F',
-      glowColor: 'rgba(245, 158, 11, 0.35)',
-      glyph: '🏆',
-      condition: badge.condition || 'Hoàn thành 1 thử thách',
-      pointsText: `+${badge.points || 20} đ`,
-    };
-  }
-
-  // 6. Streak 100: Crown - Ruby/Rose
-  if (code === 'STREAK_100' || id === 'badge-streak-100' || id.includes('100')) {
-    return {
-      iconName: 'crown',
-      primaryColor: '#E11D48',
-      secondaryColor: '#BE123C',
-      darkCanvasColor: '#881337',
-      glowColor: 'rgba(225, 29, 72, 0.35)',
-      glyph: '👑',
-      condition: badge.condition || '100 ngày liên tiếp',
-      pointsText: `+${badge.points || 150} đ`,
-    };
-  }
-
-  // 7. Challenger 5-Star: BadgeCheck - Indigo/Royal Violet
-  if (code === 'CHALLENGER_5STAR' || id === 'badge-challenger-5star' || id.includes('5star') || id.includes('star')) {
-    return {
-      iconName: 'badge-check',
-      primaryColor: '#6366F1',
-      secondaryColor: '#4338CA',
-      darkCanvasColor: '#312E81',
-      glowColor: 'rgba(99, 102, 241, 0.35)',
-      glyph: '⭐',
-      condition: badge.condition || 'Hoàn thành 5 thử thách',
-      pointsText: `+${badge.points || 60} đ`,
-    };
-  }
-
+export function getBadgeVisualConfig(badge: Badge): BadgeVisualConfig {
+  const canonicalKey = resolveCanonicalBadgeIconKey(badge);
+  const palette = BADGE_VISUAL_BY_ICON_KEY[canonicalKey];
   return {
-    iconName: (badge.iconName as any) || 'trophy',
-    primaryColor: badge.accentColor || '#F59E0B',
-    secondaryColor: badge.secondaryColor || '#D97706',
-    darkCanvasColor: badge.darkCanvasColor || '#78350F',
-    glowColor: badge.glowColor || 'rgba(245, 158, 11, 0.35)',
-    glyph: badge.iconGlyph || '🏆',
+    ...palette,
     condition: badge.condition || 'Hoàn thành mục tiêu',
     pointsText: `+${badge.points || 20} đ`,
   };
