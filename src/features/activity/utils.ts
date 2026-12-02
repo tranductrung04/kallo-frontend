@@ -1,5 +1,24 @@
 import type { ActivityLog, HealthSyncLog, WhrRiskLevel } from './types';
 
+/**
+ * Format a Date or ISO timestamp into local YYYY-MM-DD (avoids UTC+7 midnight shift).
+ * If already a YYYY-MM-DD date key, returns it unchanged.
+ */
+export function toLocalDateKey(input?: string | Date): string {
+  if (!input) {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+  if (typeof input === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(input)) {
+    return input;
+  }
+  const date = typeof input === 'string' ? new Date(input) : input;
+  if (Number.isNaN(date.getTime())) {
+    return typeof input === 'string' ? input.split('T')[0] : toLocalDateKey();
+  }
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
 export function calculateCaloriesBurned(met: number, weightKg: number, durationMinutes: number): number {
   if (!Number.isFinite(met) || !Number.isFinite(weightKg) || !Number.isFinite(durationMinutes)) return 0;
   if (met <= 0 || weightKg <= 0 || durationMinutes <= 0) return 0;

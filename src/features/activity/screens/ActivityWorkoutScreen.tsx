@@ -3,7 +3,6 @@ import {
   Image,
   ImageSourcePropType,
   Keyboard,
-  Modal,
   StatusBar,
   StyleSheet,
   Text,
@@ -21,6 +20,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
+import { IntensityPickerModal } from '../components';
 import { calculateCaloriesBurned } from '../utils';
 import { getSportImageSource } from '../sportImages';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
@@ -53,7 +53,9 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
 
   // User weight fallback
   const userWeight =
-    nutritionState.weightLogs.length > 0
+    activityState.weightLogs.length > 0
+      ? activityState.weightLogs[0].weightKg
+      : nutritionState.weightLogs.length > 0
       ? nutritionState.weightLogs[nutritionState.weightLogs.length - 1].weightKg
       : 65;
 
@@ -170,12 +172,20 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
         ? calNum
         : calculateCaloriesBurned(selectedIntensity.met, userWeight, finalDur);
 
+    const workoutIntensity: 'low' | 'moderate' | 'high' =
+      selectedIntensity.key === 'intense'
+        ? 'high'
+        : selectedIntensity.key === 'moderate'
+        ? 'low'
+        : 'moderate';
+
     addActivityLog({
       date: selectedDate,
       type: 'other',
       name: activityTitle,
       durationMinutes: finalDur,
       caloriesBurned: finalCal,
+      intensity: workoutIntensity,
       source: 'MANUAL',
     });
 
@@ -310,64 +320,12 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
         </View>
 
         {/* ── Modal chọn Mức độ (Bottom Sheet) ─────────────── */}
-        <Modal
+        <IntensityPickerModal
           visible={levelModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setLevelModalVisible(false)}
-        >
-          <TouchableWithoutFeedback onPress={() => setLevelModalVisible(false)}>
-            <View style={styles.modalOverlay}>
-              <TouchableWithoutFeedback onPress={() => {}}>
-                <View
-                  style={[
-                    styles.bottomSheet,
-                    { paddingBottom: Math.max(24, insets.bottom + 16) },
-                  ]}
-                >
-                  {/* Handle bar */}
-                  <View style={styles.sheetHandle} />
-
-                  <Text style={styles.sheetTitle}>Chọn mức độ hoạt động</Text>
-
-                  {intensityOptions.map((option) => {
-                    const isSelected = selectedIntensity.key === option.key;
-                    return (
-                      <TouchableOpacity
-                        key={option.key}
-                        activeOpacity={0.7}
-                        onPress={() => handleSelectIntensity(option)}
-                        style={[
-                          styles.intensityOptionRow,
-                          isSelected && styles.intensityOptionRowSelected,
-                        ]}
-                      >
-                        <View style={styles.intensityOptionInfo}>
-                          <Text
-                            style={[
-                              styles.intensityOptionText,
-                              isSelected && styles.intensityOptionTextSelected,
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                          <Text style={styles.intensityMetText}>
-                            {option.met.toFixed(1)} MET
-                          </Text>
-                        </View>
-                        {isSelected && (
-                          <View style={styles.checkCircle}>
-                            <View style={styles.checkInner} />
-                          </View>
-                        )}
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </TouchableWithoutFeedback>
-            </View>
-          </TouchableWithoutFeedback>
-        </Modal>
+          options={intensityOptions}
+          onSelect={handleSelectIntensity}
+          onClose={() => setLevelModalVisible(false)}
+        />
       </View>
     </TouchableWithoutFeedback>
   );
@@ -414,11 +372,11 @@ function createStyles(theme: ThemeContextValue) {
     },
     saveText: {
       fontSize: 16,
-      fontFamily: 'PlusJakartaSans_700Bold',
-      fontWeight: '700',
+      fontFamily: 'PlusJakartaSans_600SemiBold',
+      fontWeight: '600',
     },
     saveTextActive: {
-      color: c.brandSecondary,
+      color: c.textPrimary,
     },
     saveTextDisabled: {
       color: c.textDisabled,
@@ -430,8 +388,8 @@ function createStyles(theme: ThemeContextValue) {
     heroWrapper: {
       alignItems: 'center',
       justifyContent: 'center',
-      marginTop: 24,
-      marginBottom: 28,
+      marginTop: 26,
+      marginBottom: 34,
     },
     heroImage: {
       borderRadius: 16,
@@ -447,119 +405,43 @@ function createStyles(theme: ThemeContextValue) {
       paddingVertical: 18,
     },
     fieldLabel: {
-      color: c.textSecondary,
+      color: c.textPrimary,
       fontSize: 16,
-      fontFamily: 'PlusJakartaSans_500Medium',
+      fontFamily: 'PlusJakartaSans_400Regular',
     },
     fieldRight: {
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
       maxWidth: '65%',
       justifyContent: 'flex-end',
     },
     fieldValueText: {
       color: c.textPrimary,
       fontSize: 16,
-      fontFamily: 'PlusJakartaSans_500Medium',
-      marginRight: 4,
+      fontFamily: 'PlusJakartaSans_600SemiBold',
+      marginRight: 8,
     },
     fieldInput: {
       color: c.textPrimary,
       fontSize: 16,
-      fontFamily: 'PlusJakartaSans_600SemiBold',
-      fontWeight: '600',
+      fontFamily: 'PlusJakartaSans_400Regular',
       textAlign: 'right',
-      minWidth: 40,
+      minWidth: 44,
       paddingVertical: 0,
-      paddingHorizontal: 4,
+      paddingHorizontal: 0,
+      marginRight: 10,
     },
     fieldUnit: {
       color: c.textPrimary,
       fontSize: 16,
-      fontFamily: 'PlusJakartaSans_500Medium',
-      minWidth: 32,
+      fontFamily: 'PlusJakartaSans_700Bold',
+      fontWeight: '700',
+      minWidth: 36,
+      textAlign: 'right',
     },
     rowDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: c.surfaceBorder,
-    },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: 'rgba(0, 0, 0, 0.65)',
-      justifyContent: 'flex-end',
-    },
-    bottomSheet: {
-      backgroundColor: c.surfaceMid,
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
-      paddingTop: 12,
-      paddingHorizontal: 20,
-    },
-    sheetHandle: {
-      width: 38,
-      height: 4,
-      borderRadius: 2,
-      backgroundColor: c.surfaceBorder,
-      alignSelf: 'center',
-      marginBottom: 16,
-    },
-    sheetTitle: {
-      color: c.textPrimary,
-      fontSize: 18,
-      fontFamily: 'PlusJakartaSans_700Bold',
-      fontWeight: '700',
-      marginBottom: 14,
-      textAlign: 'center',
-    },
-    intensityOptionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: 14,
-      paddingHorizontal: 14,
-      borderRadius: 14,
-      marginBottom: 8,
-      backgroundColor: c.surfaceHigh,
-    },
-    intensityOptionRowSelected: {
-      backgroundColor: c.surfaceHigh,
-      borderWidth: 1,
-      borderColor: c.brandSecondary,
-    },
-    intensityOptionInfo: {
-      flex: 1,
-    },
-    intensityOptionText: {
-      color: c.textPrimary,
-      fontSize: 15,
-      fontFamily: 'PlusJakartaSans_600SemiBold',
-    },
-    intensityOptionTextSelected: {
-      color: c.brandSecondary,
-      fontWeight: '700',
-    },
-    intensityMetText: {
-      color: c.textSecondary,
-      fontSize: 13,
-      fontFamily: 'PlusJakartaSans_400Regular',
-      marginTop: 2,
-    },
-    checkCircle: {
-      width: 20,
-      height: 20,
-      borderRadius: 10,
-      borderWidth: 2,
-      borderColor: c.brandSecondary,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginLeft: 12,
-    },
-    checkInner: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-      backgroundColor: c.brandSecondary,
     },
   });
 }

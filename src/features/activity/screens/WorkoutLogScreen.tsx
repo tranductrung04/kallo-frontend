@@ -15,6 +15,7 @@ import { ChevronLeftIcon, ClockIcon, FlameIcon, PlusIcon } from '@/components/ic
 import { useTheme } from '@/theme';
 import { todayKey } from '@/features/nutrition/utils';
 import { useActivity } from '../ActivityProvider';
+import { toLocalDateKey } from '../utils';
 import type { ActivityLog } from '../types';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WorkoutLog'>;
@@ -31,7 +32,7 @@ function getRelativeDateLabel(dateStr: string): string {
 
   const yesterdayDate = new Date();
   yesterdayDate.setDate(yesterdayDate.getDate() - 1);
-  const yesterdayStr = yesterdayDate.toISOString().split('T')[0];
+  const yesterdayStr = toLocalDateKey(yesterdayDate);
   if (dateStr === yesterdayStr) return 'Hôm qua';
 
   const parts = dateStr.split('-');

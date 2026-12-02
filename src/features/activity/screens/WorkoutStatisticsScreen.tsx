@@ -30,6 +30,7 @@ import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { formatNumber } from '@/features/nutrition/utils';
 import { useActivity } from '../ActivityProvider';
+import { toLocalDateKey } from '../utils';
 import { StepConnectModal } from '../components/StepConnectModal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'WorkoutStatistics'>;
@@ -45,8 +46,7 @@ export function WorkoutStatisticsScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     void refreshActivities();
-    void fetchSummary();
-  }, [refreshActivities, fetchSummary]);
+  }, [refreshActivities]);
 
   const isConnected =
     state.syncStatus.healthConnect === 'CONNECTED' ||
@@ -60,16 +60,47 @@ export function WorkoutStatisticsScreen({ navigation, route }: Props) {
     route.params?.openConnectModal ?? !isConnected
   );
 
+  // Fetch server daily summaries for the visible period (respecting backend 30-day max range)
+  useEffect(() => {
+    const now = new Date();
+    if (activeTab === 'week') {
+      const target = new Date(now);
+      target.setDate(now.getDate() + weekOffset * 7);
+      const day = target.getDay();
+      const diffToMonday = day === 0 ? -6 : 1 - day;
+      const monday = new Date(target);
+      monday.setDate(target.getDate() + diffToMonday);
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      void fetchSummary({ from: toLocalDateKey(monday), to: toLocalDateKey(sunday) });
+    } else if (activeTab === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+      const daysInMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+      const mid = new Date(start.getFullYear(), start.getMonth(), Math.min(28, daysInMonth));
+      void fetchSummary({ from: toLocalDateKey(start), to: toLocalDateKey(mid) });
+      if (daysInMonth > 28) {
+        const restStart = new Date(start.getFullYear(), start.getMonth(), 29);
+        const restEnd = new Date(start.getFullYear(), start.getMonth(), daysInMonth);
+        void fetchSummary({ from: toLocalDateKey(restStart), to: toLocalDateKey(restEnd) });
+      }
+    } else {
+      // For 6-month view, fetch the latest 30 days summary (older months fall back to activityLogs)
+      const end = new Date(now.getFullYear(), now.getMonth() + sixMonthsOffset * 6 + 1, 0);
+      const start = new Date(end);
+      start.setDate(end.getDate() - 29);
+      void fetchSummary({ from: toLocalDateKey(start), to: toLocalDateKey(end) });
+    }
+  }, [activeTab, weekOffset, monthOffset, sixMonthsOffset, fetchSummary]);
+
   const getCaloriesForDate = (isoDate: string): number => {
+    const serverSummary = state.dailySummary[isoDate];
+    if (serverSummary && serverSummary.activityCalories != null) {
+      return Math.round(Number(serverSummary.activityCalories));
+    }
     const activityLogs = state.activityLogs.filter(
-      (a) => (a.date || '').split('T')[0] === isoDate
+      (a) => toLocalDateKey(a.date) === isoDate
     );
-    const manualCalories = activityLogs.reduce((sum, a) => sum + (a.caloriesBurned || 0), 0);
-    const serverActivity =
-      state.dailySummary[isoDate]?.activityCalories != null
-        ? Math.round(Number(state.dailySummary[isoDate].activityCalories))
-        : 0;
-    return Math.max(serverActivity, manualCalories);
+    return activityLogs.reduce((sum, a) => sum + (a.caloriesBurned || 0), 0);
   };
 
   // 1. Week calculation
@@ -84,12 +115,12 @@ export function WorkoutStatisticsScreen({ navigation, route }: Props) {
 
     const days = [];
     const dayNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = toLocalDateKey();
 
     for (let i = 0; i < 7; i++) {
       const d = new Date(monday);
       d.setDate(monday.getDate() + i);
-      const isoDate = d.toISOString().split('T')[0];
+      const isoDate = toLocalDateKey(d);
       const cal = getCaloriesForDate(isoDate);
       days.push({
         name: dayNames[i],
@@ -125,7 +156,7 @@ export function WorkoutStatisticsScreen({ navigation, route }: Props) {
     const year = targetDate.getFullYear();
     const month = targetDate.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = toLocalDateKey();
 
     const weekRanges = [
       { start: 1, end: 7, name: 'Tuần 1' },

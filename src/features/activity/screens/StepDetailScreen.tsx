@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   Modal,
@@ -30,6 +30,7 @@ import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { formatNumber } from '@/features/nutrition/utils';
 import { useActivity } from '../ActivityProvider';
+import { toLocalDateKey } from '../utils';
 import { StepConnectModal } from '../components/StepConnectModal';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'StepDetail'>;
@@ -43,7 +44,7 @@ export function StepDetailScreen({ navigation, route }: Props) {
   const theme = useTheme();
   const { colors: c } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { state, updateStepGoal, getTotalStepsForDate } = useActivity();
+  const { state, updateStepGoal, getTotalStepsForDate, fetchSummary } = useActivity();
 
   const isConnected =
     state.syncStatus.healthConnect === 'CONNECTED' ||
@@ -63,6 +64,40 @@ export function StepDetailScreen({ navigation, route }: Props) {
   const [showGoalModal, setShowGoalModal] = useState(false);
 
   const stepGoal = state.stepGoal || 3000;
+
+  // Fetch daily step summaries from backend for the active timeframe (respecting 30-day max range)
+  useEffect(() => {
+    const now = new Date();
+    if (activeTab === 'week') {
+      const target = new Date(now);
+      target.setDate(now.getDate() + weekOffset * 7);
+      const day = target.getDay();
+      const diffToMonday = day === 0 ? -6 : 1 - day;
+      const monday = new Date(target);
+      monday.setDate(target.getDate() + diffToMonday);
+      // Include previous week as well for week-over-week average comparison (14 days total)
+      const prevMonday = new Date(monday);
+      prevMonday.setDate(monday.getDate() - 7);
+      const sunday = new Date(monday);
+      sunday.setDate(monday.getDate() + 6);
+      void fetchSummary({ from: toLocalDateKey(prevMonday), to: toLocalDateKey(sunday) });
+    } else if (activeTab === 'month') {
+      const start = new Date(now.getFullYear(), now.getMonth() + monthOffset, 1);
+      const daysInMonth = new Date(start.getFullYear(), start.getMonth() + 1, 0).getDate();
+      const mid = new Date(start.getFullYear(), start.getMonth(), Math.min(28, daysInMonth));
+      void fetchSummary({ from: toLocalDateKey(start), to: toLocalDateKey(mid) });
+      if (daysInMonth > 28) {
+        const restStart = new Date(start.getFullYear(), start.getMonth(), 29);
+        const restEnd = new Date(start.getFullYear(), start.getMonth(), daysInMonth);
+        void fetchSummary({ from: toLocalDateKey(restStart), to: toLocalDateKey(restEnd) });
+      }
+    } else {
+      const end = new Date(now.getFullYear(), now.getMonth() + sixMonthsOffset * 6 + 1, 0);
+      const start = new Date(end);
+      start.setDate(end.getDate() - 29);
+      void fetchSummary({ from: toLocalDateKey(start), to: toLocalDateKey(end) });
+    }
+  }, [activeTab, weekOffset, monthOffset, sixMonthsOffset, fetchSummary]);
 
   const getStepsForDate = (isoDate: string): number => {
     if (getTotalStepsForDate) {
@@ -87,12 +122,12 @@ export function StepDetailScreen({ navigation, route }: Props) {
 
     const days = [];
     const dayNames = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = toLocalDateKey();
 
     for (let i = 0; i < 7; i++) {
       const d = new Date(monday);
       d.setDate(monday.getDate() + i);
-      const isoDate = d.toISOString().split('T')[0];
+      const isoDate = toLocalDateKey(d);
       const steps = getStepsForDate(isoDate);
       days.push({
         name: dayNames[i],
@@ -120,7 +155,7 @@ export function StepDetailScreen({ navigation, route }: Props) {
     for (let i = 0; i < 7; i++) {
       const d = new Date(lastMonday);
       d.setDate(lastMonday.getDate() + i);
-      const isoDate = d.toISOString().split('T')[0];
+      const isoDate = toLocalDateKey(d);
       const steps = getStepsForDate(isoDate);
       if (steps > 0) {
         lastWeekTotal += steps;
@@ -147,7 +182,7 @@ export function StepDetailScreen({ navigation, route }: Props) {
     const year = targetDate.getFullYear();
     const month = targetDate.getMonth();
     const daysInMonth = new Date(year, month + 1, 0).getDate();
-    const todayIso = new Date().toISOString().split('T')[0];
+    const todayIso = toLocalDateKey();
 
     const weekRanges = [
       { start: 1, end: 7, name: 'Tuần 1' },

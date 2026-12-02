@@ -105,6 +105,11 @@ export type ActivityState = {
     appleHealth?: string | null;
     deviceSensor?: string | null;
   };
+  disconnectedProviders?: {
+    healthConnect?: boolean;
+    appleHealth?: boolean;
+    deviceSensor?: boolean;
+  };
   stepGoal: number;
   isLoading: boolean;
   error: string | null;
@@ -114,25 +119,37 @@ export type ActivityLogInput = Omit<ActivityLog, 'id' | 'caloriesBurned'> & {
   caloriesBurned?: number;
   id?: string;
   silentToast?: boolean;
+  backendCode?: string;
 };
 
 export type ActivityContextValue = {
   state: ActivityState;
   ready: boolean;
   addActivityLog: (log: ActivityLogInput) => ActivityLog;
+  updateActivityLog: (
+    id: string,
+    updates: Partial<Pick<ActivityLog, 'type' | 'name' | 'durationMinutes' | 'distanceKm' | 'intensity' | 'date' | 'timestamp' | 'note'>> & { backendCode?: string }
+  ) => Promise<ActivityLog | null>;
   deleteActivityLog: (id: string) => void;
   getActivitiesForDate: (date: string) => ActivityLog[];
   getTotalCaloriesBurnedForDate: (date: string) => number;
   getTotalStepsForDate: (date: string) => number;
   syncHealthData: (
     source?: 'HEALTH_CONNECT' | 'APPLE_HEALTH' | 'DEVICE_SENSOR',
-    options?: { steps?: number; heartRate?: number; date?: string }
+    options?: {
+      steps?: number;
+      heartRate?: number;
+      heartRateMin?: number;
+      heartRateMax?: number;
+      date?: string;
+    }
   ) => Promise<{
     success: boolean;
     newSteps: number;
     newCalories: number;
     duplicate: boolean;
     response?: HealthSyncResponse;
+    error?: string;
   }>;
   addBodyMetricLog: (waistCm: number, hipCm: number, gender?: 'male' | 'female' | 'other', date?: string) => BodyMetricLog | null;
   getLatestBodyMetric: () => BodyMetricLog | undefined;
@@ -145,6 +162,7 @@ export type ActivityContextValue = {
   refreshActivities: () => Promise<void>;
   refreshWeightLogs: () => Promise<void>;
   addWeightLog: (weightKg: number, date?: string, note?: string) => Promise<WeightLogItem | null>;
+  updateWeightLog: (id: string, weightKg: number, date?: string, note?: string) => Promise<WeightLogItem | null>;
   deleteWeightLog: (id: string) => Promise<boolean>;
   fetchSummary: (params?: { date?: string; from?: string; to?: string }) => Promise<DailyActivityStats[]>;
   clearError: () => void;

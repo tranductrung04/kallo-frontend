@@ -1,3 +1,4 @@
+import type { ActivityTypeResponse } from './api';
 import type { ActivityCatalogItem, ActivityType } from './types';
 
 export const ACTIVITY_CATALOG: ActivityCatalogItem[] = [
@@ -13,6 +14,20 @@ export const ACTIVITY_CATALOG: ActivityCatalogItem[] = [
   { type: 'jump_rope', name: 'Nhảy dây', met: 10.0, icon: '⚡', category: 'HIIT', defaultDuration: 20 },
   { type: 'other', name: 'Hoạt động khác', met: 4.0, icon: '⏱️', category: 'Tổng hợp', defaultDuration: 30 },
 ];
+
+const DEFAULT_BACKEND_CODE_MAP: Record<ActivityType, string> = {
+  walking: 'WALK_BRISK',
+  running: 'RUN_8KMH',
+  cycling: 'CYCLING_MODERATE',
+  swimming: 'SWIM_GENERAL',
+  gym: 'WEIGHT_TRAINING',
+  yoga: 'YOGA_HATHA',
+  badminton: 'BADMINTON',
+  pickleball: 'PICKLEBALL',
+  football: 'SOCCER',
+  jump_rope: 'JUMP_ROPE',
+  other: 'OTHER',
+};
 
 export function findActivityMeta(type: ActivityType): ActivityCatalogItem {
   return ACTIVITY_CATALOG.find((item) => item.type === type) || ACTIVITY_CATALOG[ACTIVITY_CATALOG.length - 1];
@@ -32,4 +47,34 @@ export function mapBackendCodeToActivityType(code?: string): ActivityType {
   if (upper === 'SOCCER' || upper === 'FOOTBALL' || upper === 'FUTSAL' || upper === 'BASKETBALL') return 'football';
   if (upper === 'JUMP_ROPE') return 'jump_rope';
   return 'other';
+}
+
+export function mapActivityTypeToBackendCode(
+  type: ActivityType,
+  backendTypes?: ActivityTypeResponse[],
+  explicitCode?: string
+): string {
+  const validCodes =
+    backendTypes && backendTypes.length > 0
+      ? new Set(backendTypes.map((t) => t.code.toUpperCase()))
+      : null;
+
+  if (explicitCode) {
+    const upper = explicitCode.toUpperCase();
+    if (!validCodes || validCodes.has(upper)) return upper;
+  }
+
+  const preferred = DEFAULT_BACKEND_CODE_MAP[type] || 'OTHER';
+  if (!validCodes || validCodes.has(preferred)) {
+    return preferred;
+  }
+
+  // Fallback: match any backend type that maps to the same frontend ActivityType
+  const matched = backendTypes?.find((t) => mapBackendCodeToActivityType(t.code) === type);
+  if (matched) return matched.code;
+
+  // Fallback to OTHER or WALK_BRISK if present in backend catalog
+  if (validCodes.has('OTHER')) return 'OTHER';
+  if (validCodes.has('WALK_BRISK')) return 'WALK_BRISK';
+  return backendTypes![0].code;
 }

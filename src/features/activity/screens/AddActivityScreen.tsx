@@ -49,7 +49,9 @@ export function AddActivityScreen({ navigation, route }: Props) {
 
 
   const userWeight =
-    nutritionState.weightLogs.length > 0
+    activityState.weightLogs.length > 0
+      ? activityState.weightLogs[0].weightKg
+      : nutritionState.weightLogs.length > 0
       ? nutritionState.weightLogs[nutritionState.weightLogs.length - 1].weightKg
       : 65;
 

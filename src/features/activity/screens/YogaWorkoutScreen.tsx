@@ -2,7 +2,6 @@ import React, { useMemo, useRef, useState } from 'react';
 import {
   Image,
   Keyboard,
-  Modal,
   StatusBar,
   StyleSheet,
   Text,
@@ -19,6 +18,7 @@ import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
+import { IntensityPickerModal } from '../components';
 import { calculateCaloriesBurned } from '../utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
@@ -71,7 +71,7 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
 
   const insets = useSafeAreaInsets();
   const { width: screenWidth } = useWindowDimensions();
-  const { addActivityLog } = useActivity();
+  const { state: activityState, addActivityLog } = useActivity();
   const { state: nutritionState } = useNutrition();
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
@@ -79,7 +79,9 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
 
   // User weight fallback
   const userWeight =
-    nutritionState.weightLogs.length > 0
+    activityState.weightLogs.length > 0
+      ? activityState.weightLogs[0].weightKg
+      : nutritionState.weightLogs.length > 0
       ? nutritionState.weightLogs[nutritionState.weightLogs.length - 1].weightKg
       : 65;
 
@@ -149,12 +151,16 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
         ? calNum
         : calculateCaloriesBurned(selectedYogaStyle.met, userWeight, finalDur);
 
+    const yogaIntensity: 'low' | 'moderate' | 'high' =
+      selectedYogaStyle.met >= 4.0 ? 'high' : selectedYogaStyle.met <= 3.0 ? 'low' : 'moderate';
+
     addActivityLog({
       date: selectedDate,
       type: 'yoga',
       name: activityTitle,
       durationMinutes: finalDur,
       caloriesBurned: finalCal,
+      intensity: yogaIntensity,
       source: 'MANUAL',
     });
 
@@ -286,41 +292,12 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
         </View>
 
         {/* ── Modal chọn Loại Yoga (Bottom Sheet) ──────────── */}
-        <Modal
+        <IntensityPickerModal
           visible={levelModalVisible}
-          transparent
-          animationType="fade"
-          onRequestClose={() => setLevelModalVisible(false)}
-        >
-          <TouchableWithoutFeedback onPress={() => setLevelModalVisible(false)}>
-            <View style={styles.modalOverlay}>
-              <TouchableWithoutFeedback>
-                <View style={[styles.modalSheet, { paddingBottom: Math.max(32, insets.bottom + 16) }]}>
-                  <View style={styles.modalHandle} />
-
-                  {YOGA_OPTIONS.map((opt, index) => {
-                    const isLast = index === YOGA_OPTIONS.length - 1;
-                    return (
-                      <React.Fragment key={opt.key}>
-                        <TouchableOpacity
-                          activeOpacity={0.7}
-                          onPress={() => handleSelectYogaStyle(opt)}
-                          style={styles.sheetOptionRow}
-                          accessibilityRole="button"
-                          accessibilityLabel={opt.label}
-                        >
-                          <Text style={styles.sheetOptionLabel}>{opt.label}</Text>
-                          <ChevronRightIcon size={18} color={c.textSecondary} />
-                        </TouchableOpacity>
-                        {!isLast && <View style={styles.sheetDivider} />}
-                      </React.Fragment>
-                    );
-                  })}
-                </View>
-              </TouchableWithoutFeedback>
-            </View>
-          </TouchableWithoutFeedback>
-        </Modal>
+          options={YOGA_OPTIONS}
+          onSelect={handleSelectYogaStyle}
+          onClose={() => setLevelModalVisible(false)}
+        />
       </View>
     </TouchableWithoutFeedback>
   );
@@ -398,7 +375,7 @@ function createStyles(theme: ThemeContextValue) {
       paddingVertical: 18,
     },
     fieldLabel: {
-      color: c.textSecondary,
+      color: c.textPrimary,
       fontSize: 16,
       fontFamily: 'PlusJakartaSans_400Regular',
     },
@@ -432,41 +409,6 @@ function createStyles(theme: ThemeContextValue) {
       textAlign: 'right',
     },
     rowDivider: {
-      height: StyleSheet.hairlineWidth,
-      backgroundColor: c.surfaceBorder,
-    },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: 'rgba(0, 0, 0, 0.72)',
-      justifyContent: 'flex-end',
-    },
-    modalSheet: {
-      backgroundColor: c.surfaceMid,
-      borderTopLeftRadius: 22,
-      borderTopRightRadius: 22,
-      paddingTop: 12,
-      paddingHorizontal: 20,
-    },
-    modalHandle: {
-      width: 64,
-      height: 5,
-      backgroundColor: c.surfaceBorder,
-      borderRadius: 2.5,
-      alignSelf: 'center',
-      marginBottom: 8,
-    },
-    sheetOptionRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: 18,
-    },
-    sheetOptionLabel: {
-      color: c.textPrimary,
-      fontSize: 16,
-      fontFamily: 'PlusJakartaSans_500Medium',
-    },
-    sheetDivider: {
       height: StyleSheet.hairlineWidth,
       backgroundColor: c.surfaceBorder,
     },

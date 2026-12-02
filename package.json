@@ -18,8 +18,7 @@
     "android": "expo run:android",
     "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
-    "self-check": "node scripts/self-check.js && node scripts/phase2-self-check.js && node scripts/phase3-self-check.js && node scripts/phase4-self-check.js && node scripts/phase5-self-check.js && node scripts/phase6-self-check.js && node scripts/phase7-self-check.js && node scripts/phase8-self-check.js && node scripts/alert-self-check.js && node scripts/toast-self-check.js",
-    "copy-assets": "node scripts/copy-assets.js"
+    "self-check": "node scripts/self-check.js && node scripts/phase2-self-check.js && node scripts/phase3-self-check.js && node scripts/phase4-self-check.js && node scripts/phase5-self-check.js && node scripts/phase6-self-check.js && node scripts/phase7-self-check.js && node scripts/phase8-self-check.js && node scripts/alert-self-check.js && node scripts/toast-self-check.js"
   },
   "dependencies": {
     "@expo-google-fonts/plus-jakarta-sans": "^0.4.2",
@@ -40,6 +39,7 @@
     "expo-image-picker": "~57.0.20",
     "expo-linking": "~57.0.14",
     "expo-secure-store": "~57.0.4",
+    "expo-sensors": "~57.0.3",
     "expo-status-bar": "~57.0.1",
     "expo-web-browser": "~57.0.3",
     "lucide-react-native": "^1.72.0",
@@ -47,12 +47,14 @@
     "react-dom": "19.2.3",
     "react-native": "0.86.3",
     "react-native-gesture-handler": "~2.32.0",
+    "react-native-health-connect": "^4.1.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "~4.26.0",
     "react-native-svg": "15.15.4",
     "react-native-web": "^0.21.2"
   },
   "devDependencies": {
+    "@expo/config-plugins": "^57.0.10",
     "@types/react": "~19.2.4",
     "babel-plugin-module-resolver": "^5.0.2",
     "babel-preset-expo": "^58.0.16",

@@ -51,13 +51,18 @@ export function RecordWeightScreen({ navigation, route }: Props) {
   const theme = useTheme();
   const { colors: c } = theme;
   const { state: nutritionState, addWeight } = useNutrition();
-  const { addWeightLog } = useActivity();
+  const { state: activityState, addWeightLog } = useActivity();
   const { showAlert } = useAlert();
 
-  const weightLogs = nutritionState.weightLogs || [];
+  const activityWeights = activityState.weightLogs || [];
+  const nutritionWeights = nutritionState.weightLogs || [];
   const initialWeightVal =
     route.params?.initialWeight ??
-    (weightLogs.length > 0 ? weightLogs[weightLogs.length - 1].weightKg : 50);
+    (activityWeights.length > 0
+      ? activityWeights[0].weightKg
+      : nutritionWeights.length > 0
+      ? nutritionWeights[nutritionWeights.length - 1].weightKg
+      : 50);
 
   const [weight, setWeight] = useState(initialWeightVal);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
@@ -130,10 +135,12 @@ export function RecordWeightScreen({ navigation, route }: Props) {
     setIsDirectInputVisible(false);
   };
 
-  const handleSave = () => {
-    addWeight(recordDate, weight);
-    void addWeightLog(weight, recordDate);
-    navigation.goBack();
+  const handleSave = async () => {
+    const saved = await addWeightLog(weight, recordDate);
+    if (saved) {
+      addWeight(recordDate, weight, { skipRemote: true });
+      navigation.goBack();
+    }
   };
 
   return (

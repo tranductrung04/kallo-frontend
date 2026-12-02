@@ -895,10 +895,14 @@ export function NutritionProvider({ children }: React.PropsWithChildren) {
     [status, enqueueItem, refreshSummaryOnly]
   );
 
-  const addWeight = useCallback((date: string, weightKg: number) => {
+  const addWeight = useCallback((date: string, weightKg: number, options?: { skipRemote?: boolean }) => {
     if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 300) return false;
     const clientUuid = randomUUID();
-    const loggedAt = date.includes('T') ? date : `${date}T12:00:00.000Z`;
+    const loggedAt = date.includes('T')
+      ? date
+      : date === todayKey()
+      ? new Date().toISOString()
+      : `${date}T12:00:00.000Z`;
     setState((current) => ({
       ...current,
       weightLogs: [
@@ -906,7 +910,9 @@ export function NutritionProvider({ children }: React.PropsWithChildren) {
         { id: clientUuid, date, weightKg },
       ],
     }));
-    void createWeightLog({ clientUuid, weightKg, loggedAt }).catch(() => undefined);
+    if (!options?.skipRemote) {
+      void createWeightLog({ clientUuid, weightKg, loggedAt }).catch(() => undefined);
+    }
     return true;
   }, []);
 

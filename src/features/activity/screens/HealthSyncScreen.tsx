@@ -74,12 +74,23 @@ export function HealthSyncScreen({ navigation }: Props) {
   const todaySyncLog = state.syncLogs.find((l) => l.date === today && l.source === activeSource);
   const todaySteps = state.dailySummary[today]?.totalSteps ?? todaySyncLog?.steps ?? 0;
   const todayCalories = state.dailySummary[today]?.stepCalories ?? todaySyncLog?.caloriesBurned ?? 0;
-  const todayHeartRate = state.dailySummary[today]?.averageHeartRate ?? todaySyncLog?.heartRateAvg ?? 72;
+  const todayHeartRate = state.dailySummary[today]?.averageHeartRate ?? todaySyncLog?.heartRateAvg ?? null;
 
   const handleAllowAccess = async () => {
     try {
       setConnecting(true);
-      await requestHealthPermission(activeSource);
+      const permStatus = await requestHealthPermission(activeSource);
+      if (permStatus !== 'CONNECTED') {
+        showAlert({
+          title: permStatus === 'NOT_SUPPORTED' ? 'Thiết bị chưa hỗ trợ' : 'Chưa được cấp quyền',
+          message:
+            permStatus === 'NOT_SUPPORTED'
+              ? `${providerName} chưa khả dụng trên thiết bị này. Vui lòng cài đặt hoặc cập nhật ${providerName}.`
+              : `Bạn chưa cấp quyền đọc dữ liệu từ ${providerName}. Bạn vẫn có thể ghi nhận bài tập thủ công bình thường.`,
+        });
+        return;
+      }
+
       const res = await syncHealthData(activeSource);
       await refreshHealthSyncStatus();
       if (res.success) {
@@ -89,10 +100,16 @@ export function HealthSyncScreen({ navigation }: Props) {
           buttons: [{ text: 'Tuyệt vời', variant: 'primary', onPress: () => navigation.goBack() }],
         });
       } else {
-        navigation.goBack();
+        showAlert({
+          title: 'Đồng bộ chưa hoàn tất',
+          message: res.error || 'Không thể đồng bộ dữ liệu lúc này, vui lòng thử lại sau.',
+        });
       }
     } catch {
-      navigation.goBack();
+      showAlert({
+        title: 'Có lỗi xảy ra',
+        message: 'Không thể kết nối tới dịch vụ sức khoẻ. Vui lòng thử lại.',
+      });
     } finally {
       setConnecting(false);
     }
@@ -113,7 +130,7 @@ export function HealthSyncScreen({ navigation }: Props) {
       } else {
         showAlert({
           title: 'Đồng bộ không thành công',
-          message: 'Không thể kết nối với máy chủ, vui lòng thử lại sau.',
+          message: res.error || 'Không thể kết nối với máy chủ, vui lòng thử lại sau.',
         });
       }
     } catch {
