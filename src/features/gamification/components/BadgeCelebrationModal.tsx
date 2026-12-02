@@ -21,6 +21,7 @@ import {
 import { useTheme, type ThemeContextValue } from '@/theme';
 import type { Badge } from '../types';
 import { getBadgeVisualConfig } from '../utils';
+import { BadgeIcon } from './BadgeIcon';
 
 interface BadgeCelebrationModalProps {
   visible: boolean;
@@ -44,30 +45,17 @@ export function BadgeCelebrationModal({
   const visuals = getBadgeVisualConfig(badge);
 
   const renderBadgeIcon = () => {
-    switch (visuals.iconName) {
-      case 'flame':
-        return (
-          <View style={styles.flameWithNum}>
-            <FlameIcon size={46} color="#FFFFFF" />
-            <AppText variant="labelSm" color="#FFFFFF" style={styles.streakNumberText}>
-              7
-            </AppText>
-          </View>
-        );
-      case 'book-open':
-        return <BookOpenIcon size={46} color="#FFFFFF" />;
-      case 'users':
-        return <UsersIcon size={46} color="#FFFFFF" />;
-      case 'calendar':
-        return <CalendarIcon size={44} color="#FFFFFF" />;
-      case 'crown':
-        return <CrownIcon size={46} color="#FFFFFF" />;
-      case 'badge-check':
-        return <BadgeCheckIcon size={46} color="#FFFFFF" />;
-      case 'trophy':
-      default:
-        return <TrophyIcon size={46} color="#FFFFFF" />;
+    if (visuals.iconName === 'flame' && (badge.code || '').toUpperCase() === 'STREAK_7') {
+      return (
+        <View style={styles.flameWithNum}>
+          <FlameIcon size={46} color="#FFFFFF" />
+          <AppText variant="labelSm" color="#FFFFFF" style={styles.streakNumberText}>
+            7
+          </AppText>
+        </View>
+      );
     }
+    return <BadgeIcon name={visuals.iconName} size={46} color="#FFFFFF" />;
   };
 
   return (

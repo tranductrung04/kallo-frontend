@@ -31,6 +31,7 @@ import { useGamification } from '../GamificationProvider';
 import { getBadgeVisualConfig, type BadgeVisualConfig } from '../utils';
 import { BadgeCelebrationModal } from '../components/BadgeCelebrationModal';
 import { BadgeDetailBottomSheet } from '../components/BadgeDetailBottomSheet';
+import { BadgeIcon } from '../components/BadgeIcon';
 
 export interface BadgesScreenProps {
   navigation: NativeStackNavigationProp<RootStackParamList, any>;
@@ -63,23 +64,7 @@ export function BadgesScreen({ navigation, hideTopBar, onTabChange }: BadgesScre
 
   const renderGridBadgeIcon = (visuals: BadgeVisualConfig, isUnlocked: boolean) => {
     const iconColor = isUnlocked ? '#FFFFFF' : c.textDisabled;
-    switch (visuals.iconName) {
-      case 'book-open':
-        return <BookOpenIcon size={28} color={iconColor} />;
-      case 'flame':
-        return <FlameIcon size={28} color={iconColor} />;
-      case 'users':
-        return <UsersIcon size={28} color={iconColor} />;
-      case 'calendar':
-        return <CalendarIcon size={28} color={iconColor} />;
-      case 'crown':
-        return <CrownIcon size={28} color={iconColor} />;
-      case 'badge-check':
-        return <BadgeCheckIcon size={28} color={iconColor} />;
-      case 'trophy':
-      default:
-        return <TrophyIcon size={28} color={iconColor} />;
-    }
+    return <BadgeIcon name={visuals.iconName} size={28} color={iconColor} />;
   };
 
   const content = (

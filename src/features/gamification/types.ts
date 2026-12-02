@@ -20,7 +20,10 @@ export type BadgeIconName =
   | 'calendar'
   | 'trophy'
   | 'crown'
-  | 'badge-check';
+  | 'badge-check'
+  | 'target'
+  | 'droplets'
+  | 'dumbbell';
 
 export type Badge = {
   id: string;
@@ -30,6 +33,7 @@ export type Badge = {
   category: BadgeCategory;
   isUnlocked: boolean;
   unlockedAt?: string;
+  iconKey?: string | null;
   iconGlyph: string;
   points?: number;
   condition?: string;
