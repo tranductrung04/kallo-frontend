@@ -25,6 +25,16 @@
           "photosPermission": "Cho phép Kallo truy cập ảnh để nhận diện món ăn."
         }
       ],
+      [
+        "expo-speech-recognition",
+        {
+          "microphonePermission": "Cho phép Kallo sử dụng micro để ghi món ăn và trò chuyện bằng giọng nói.",
+          "speechRecognitionPermission": "Cho phép Kallo nhận diện giọng nói tiếng Việt để ghi nhật ký món ăn và hỏi đáp dinh dưỡng.",
+          "androidSpeechServicePackages": [
+            "com.google.android.googlequicksearchbox"
+          ]
+        }
+      ],
       "expo-font",
       "expo-asset",
       "expo-status-bar",
@@ -43,6 +53,7 @@
     "android": {
       "package": "com.kallo.mobile",
       "permissions": [
+        "android.permission.RECORD_AUDIO",
         "android.permission.health.READ_STEPS",
         "android.permission.health.READ_HEART_RATE"
       ]
@@ -50,7 +61,9 @@
     "ios": {
       "bundleIdentifier": "com.kallo.mobile",
       "infoPlist": {
-        "NSMotionUsageDescription": "Cho phép Kallo đọc số bước chân từ cảm biến vận động để tính calo tiêu hao."
+        "NSMotionUsageDescription": "Cho phép Kallo đọc số bước chân từ cảm biến vận động để tính calo tiêu hao.",
+        "NSMicrophoneUsageDescription": "Cho phép Kallo sử dụng micro để ghi món ăn và trò chuyện bằng giọng nói.",
+        "NSSpeechRecognitionUsageDescription": "Cho phép Kallo nhận diện giọng nói tiếng Việt để ghi nhật ký món ăn và hỏi đáp dinh dưỡng."
       }
     },
     "web": {

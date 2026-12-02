@@ -19,6 +19,7 @@ import {
   DatePickerModal,
   DiaryHeader,
   DiaryMenuModal,
+  HourRangePickerModal,
   MacroStrip,
   QuickAddModal,
   TimelineHourRow,
@@ -75,40 +76,15 @@ export function FoodDiaryScreen({ navigation }: Props) {
   // Modals state
   const [selectedHourForAdd, setSelectedHourForAdd] = useState<string | null>(null);
   const [menuModalVisible, setMenuModalVisible] = useState(false);
+  const [hourRangeModalVisible, setHourRangeModalVisible] = useState(false);
   const [datePickerVisible, setDatePickerVisible] = useState(false);
   const [waterPromptVisible, setWaterPromptVisible] = useState(false);
   const [weightPromptVisible, setWeightPromptVisible] = useState(false);
 
   // Customize hours handler
   const handleCustomizeHours = () => {
-    showAlert({
-      title: 'Tuỳ chỉnh khung giờ hiển thị',
-      message: 'Chọn khoảng thời gian theo dõi nhật ký trong ngày:',
-      variant: 'info',
-      buttons: [
-        {
-          text: '07:00 - 23:00 (Mặc định)',
-          variant: 'primary',
-          onPress: () => setHourRange({ start: 7, end: 23 }),
-        },
-        {
-          text: '06:00 - 24:00 (Cả ngày)',
-          variant: 'outline',
-          onPress: () => setHourRange({ start: 6, end: 24 }),
-        },
-        {
-          text: '08:00 - 22:00 (Gọn gàng)',
-          variant: 'outline',
-          onPress: () => setHourRange({ start: 8, end: 22 }),
-        },
-        {
-          text: '06:00 - 18:00 (Nhịn ăn 16:8)',
-          variant: 'outline',
-          onPress: () => setHourRange({ start: 6, end: 18 }),
-        },
-        { text: 'Hủy', variant: 'secondary' },
-      ],
-    });
+    setMenuModalVisible(false);
+    setHourRangeModalVisible(true);
   };
 
   // Base timeline hours list
@@ -330,7 +306,18 @@ export function FoodDiaryScreen({ navigation }: Props) {
         }}
       />
 
-      {/* ── 6. Date Picker Modal ─────────────────────────────────────────────── */}
+      {/* ── 6. Hour Range Picker Modal ───────────────────────────────────────── */}
+      <HourRangePickerModal
+        visible={hourRangeModalVisible}
+        selectedRange={hourRange}
+        onSelect={(option) => {
+          setHourRange({ start: option.start, end: option.end });
+          setHourRangeModalVisible(false);
+        }}
+        onClose={() => setHourRangeModalVisible(false)}
+      />
+
+      {/* ── 7. Date Picker Modal ─────────────────────────────────────────────── */}
       <DatePickerModal
         visible={datePickerVisible}
         date={date}
