@@ -51,17 +51,43 @@ export function RecordWeightScreen({ navigation, route }: Props) {
   const theme = useTheme();
   const { colors: c } = theme;
   const { state: nutritionState, addWeight } = useNutrition();
-  const { addWeightLog } = useActivity();
+  const { state: activityState, addWeightLog } = useActivity();
   const { showAlert } = useAlert();
 
-  const weightLogs = nutritionState.weightLogs || [];
+  const activityWeights = activityState.weightLogs || [];
+  const nutritionWeights = nutritionState.weightLogs || [];
+  const latestActivityWeight = useMemo(() => {
+    if (activityWeights.length === 0) return null;
+    const sorted = [...activityWeights].sort((a, b) =>
+      (b.loggedAt || b.date || '').localeCompare(a.loggedAt || a.date || '')
+    );
+    return sorted[0];
+  }, [activityWeights]);
+
+  const latestNutritionWeight = useMemo(() => {
+    if (nutritionWeights.length === 0) return null;
+    const sorted = [...nutritionWeights].sort((a, b) =>
+      (b.date || '').localeCompare(a.date || '')
+    );
+    return sorted[0];
+  }, [nutritionWeights]);
+
+  const initialDate = route.params?.date || todayKey();
+  const existingForDate = useMemo(
+    () => activityWeights.find((w) => w.date === initialDate),
+    [activityWeights, initialDate]
+  );
+
   const initialWeightVal =
     route.params?.initialWeight ??
-    (weightLogs.length > 0 ? weightLogs[weightLogs.length - 1].weightKg : 50);
+    existingForDate?.weightKg ??
+    latestActivityWeight?.weightKg ??
+    latestNutritionWeight?.weightKg ??
+    50;
 
   const [weight, setWeight] = useState(initialWeightVal);
-  const [photoUri, setPhotoUri] = useState<string | null>(null);
-  const [recordDate, setRecordDate] = useState<string>(route.params?.date || todayKey());
+  const [photoUri, setPhotoUri] = useState<string | null>(existingForDate?.photoUri ?? null);
+  const [recordDate, setRecordDate] = useState<string>(initialDate);
   const [isCalendarVisible, setIsCalendarVisible] = useState(false);
   const [isDirectInputVisible, setIsDirectInputVisible] = useState(false);
   const [manualInputVal, setManualInputVal] = useState(String(initialWeightVal));
@@ -81,7 +107,7 @@ export function RecordWeightScreen({ navigation, route }: Props) {
     return `${d} / ${m} / ${y}`;
   }, [recordDate]);
 
-  const targetWeight = 60; // 60Kg target from reference
+  const targetWeight = nutritionState.goals?.targetWeightKg || 60;
 
   const handleDecrease = () => {
     setWeight((prev) => Math.max(20, Number((prev - 0.5).toFixed(1))));
@@ -130,10 +156,12 @@ export function RecordWeightScreen({ navigation, route }: Props) {
     setIsDirectInputVisible(false);
   };
 
-  const handleSave = () => {
-    addWeight(recordDate, weight);
-    void addWeightLog(weight, recordDate);
-    navigation.goBack();
+  const handleSave = async () => {
+    const saved = await addWeightLog(weight, recordDate, undefined, photoUri ?? undefined);
+    if (saved) {
+      addWeight(recordDate, weight, { skipRemote: true });
+      navigation.goBack();
+    }
   };
 
   return (

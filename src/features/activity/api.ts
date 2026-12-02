@@ -1,7 +1,6 @@
 import axios from 'axios';
 import { randomUUID } from 'expo-crypto';
 import { api } from '@/services/api/client';
-import type { ActivityType } from './types';
 
 export type ActivityIntensity = 'LIGHT' | 'MODERATE' | 'VIGOROUS';
 export type ActivitySource = 'MANUAL' | 'GPS' | 'SENSOR' | 'HEALTH_CONNECT' | 'HEALTHKIT';

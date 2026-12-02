@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CloseXIcon } from '@/components/icons';
 import { images } from '@/assets/images';
 import { useTheme } from '@/theme';
+import { toast } from '@/components/common';
 import { useActivity } from '../ActivityProvider';
 
 export type StepConnectModalProps = {
@@ -62,10 +63,23 @@ export function StepConnectModal({
     if (connecting) return;
     try {
       setConnecting(true);
-      await requestHealthPermission(activeSource);
-      await syncHealthData(activeSource);
+      const permStatus = await requestHealthPermission(activeSource);
+      if (permStatus !== 'CONNECTED') {
+        toast.warning(
+          permStatus === 'NOT_SUPPORTED'
+            ? `${providerName} chưa khả dụng trên thiết bị này.`
+            : `Chưa được cấp quyền đọc dữ liệu từ ${providerName}.`,
+          { title: 'Chưa thể kết nối' }
+        );
+        onClose();
+        return;
+      }
+      const res = await syncHealthData(activeSource);
+      if (!res.success && res.error) {
+        toast.error(res.error, { title: 'Đồng bộ chưa thành công' });
+      }
       onClose();
-      onSuccess?.();
+      if (res.success) onSuccess?.();
     } catch {
       onClose();
     } finally {

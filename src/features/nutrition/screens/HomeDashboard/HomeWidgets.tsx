@@ -6,7 +6,7 @@
 
 import React from 'react';
 import { Pressable, View } from 'react-native';
-import Svg, { Circle, Line, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop, Text as SvgText } from 'react-native-svg';
 import { AppCard, AppText, ProgressBar } from '@/components/common';
 import { useTheme } from '@/theme';
 import { FoodThumbnail } from '../../components/FoodThumbnail';
@@ -136,92 +136,287 @@ export function ActivityGrid({ styles, onSelect }: ActivityGridProps) {
 
 // ─── WeightChart ──────────────────────────────────────────────────────────────
 
-const CHART_HEIGHT = 98;
-const PLOT_LEFT = 36;
-const GRID_TOP = 6;
-const GRID_BOTTOM = 96;
-const GRID_ROWS = [6, 24, 42, 60, 78, 96];
-const WEIGHT_LINE_Y = 78;
-const NUM_GRID_COLS = 7;
+const CHART_HEIGHT = 128;
+const PLOT_TOP = 20;
+const PLOT_BOTTOM = 104;
+const Y_AXIS_WIDTH = 36;
+
+export type DashboardWeightPoint = {
+  date: string;
+  weightKg: number;
+};
 
 type WeightChartProps = {
   width: number;
   weight: number;
+  targetWeight?: number;
+  points?: DashboardWeightPoint[];
 };
 
-export function WeightChart({ width, weight }: WeightChartProps) {
-  const { colors, typography } = useTheme();
-  const plotRight = Math.max(PLOT_LEFT + 60, width - 4);
-  const colStep = (plotRight - PLOT_LEFT) / NUM_GRID_COLS;
+function buildSmoothCurve(pts: Array<{ x: number; y: number }>): string {
+  if (pts.length === 0) return '';
+  if (pts.length === 1) return `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  let d = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i];
+    const p1 = pts[i + 1];
+    const midX = (p0.x + p1.x) / 2;
+    d += ` C ${midX.toFixed(1)} ${p0.y.toFixed(1)}, ${midX.toFixed(1)} ${p1.y.toFixed(1)}, ${p1.x.toFixed(1)} ${p1.y.toFixed(1)}`;
+  }
+  return d;
+}
 
-  // 8 vertical grid lines bounding the 7 grid columns
-  const gridCols: number[] = [];
-  for (let i = 0; i <= NUM_GRID_COLS; i++) {
-    gridCols.push(PLOT_LEFT + i * colStep);
+function formatShortDay(iso: string): string {
+  const parts = iso.split('-');
+  return parts.length === 3 ? `${parts[2]}/${parts[1]}` : iso;
+}
+
+export function WeightChart({ width, weight, targetWeight, points = [] }: WeightChartProps) {
+  const { colors, typography } = useTheme();
+  const plotLeft = 8;
+  const plotRight = Math.max(plotLeft + 80, width - Y_AXIS_WIDTH);
+  const plotW = plotRight - plotLeft;
+  const plotH = PLOT_BOTTOM - PLOT_TOP;
+
+  // Keep up to the 10 most recent entries chronologically
+  const visiblePoints: DashboardWeightPoint[] =
+    points.length > 0 ? points.slice(-10) : [{ date: '', weightKg: weight }];
+
+  const allValues = visiblePoints.map((p) => p.weightKg);
+  if (typeof targetWeight === 'number' && Number.isFinite(targetWeight) && targetWeight > 0) {
+    allValues.push(targetWeight);
+  }
+
+  const minRaw = Math.min(...allValues);
+  const maxRaw = Math.max(...allValues);
+  const rawSpan = maxRaw - minRaw;
+
+  let step = 0.5;
+  if (rawSpan <= 1.5) step = 0.5;
+  else if (rawSpan <= 4) step = 1;
+  else if (rawSpan <= 8) step = 2;
+  else if (rawSpan <= 14) step = 3;
+  else step = Math.ceil(rawSpan / 4);
+
+  const center = (minRaw + maxRaw) / 2;
+  let minVal = Math.floor((center - step * 2) / step) * step;
+  let maxVal = minVal + step * 4;
+  while (maxVal < maxRaw + step * 0.25) {
+    minVal += step;
+    maxVal += step;
+  }
+  while (minVal > minRaw - step * 0.25) {
+    minVal -= step;
+    maxVal -= step;
+  }
+
+  const ticks: number[] = [];
+  for (let i = 4; i >= 0; i--) {
+    ticks.push(Number((minVal + i * step).toFixed(1)));
+  }
+  const minScale = ticks[ticks.length - 1];
+  const maxScale = ticks[0];
+  const scaleRange = Math.max(0.5, maxScale - minScale);
+
+  const toY = (val: number) => {
+    const frac = Math.max(0, Math.min(1, (val - minScale) / scaleRange));
+    return PLOT_TOP + (1 - frac) * plotH;
+  };
+
+  const mapped = visiblePoints.map((p, idx) => {
+    const x =
+      visiblePoints.length === 1
+        ? plotLeft + plotW * 0.25
+        : plotLeft + 10 + (idx / (visiblePoints.length - 1)) * (plotW - 20);
+    return { ...p, x, y: toY(p.weightKg) };
+  });
+
+  const lastPt = mapped[mapped.length - 1];
+  const hasTarget = typeof targetWeight === 'number' && Number.isFinite(targetWeight) && targetWeight > 0;
+  const targetY = hasTarget ? toY(targetWeight!) : null;
+
+  // Pick up to 4 evenly spaced x-axis labels
+  const xLabels: Array<{ x: number; text: string }> = [];
+  const datedPoints = mapped.filter((p) => Boolean(p.date));
+  if (datedPoints.length === 1) {
+    xLabels.push({ x: datedPoints[0].x, text: formatShortDay(datedPoints[0].date) });
+  } else if (datedPoints.length > 1) {
+    const indices = new Set<number>([
+      0,
+      Math.floor((datedPoints.length - 1) / 2),
+      datedPoints.length - 1,
+    ]);
+    Array.from(indices)
+      .sort((a, b) => a - b)
+      .forEach((idx) => {
+        xLabels.push({ x: datedPoints[idx].x, text: formatShortDay(datedPoints[idx].date) });
+      });
   }
 
   return (
     <Svg width={width} height={CHART_HEIGHT}>
-      {/* Horizontal grid lines */}
-      {GRID_ROWS.map((y) => (
-        <Line
-          key={`h-${y}`}
-          x1={PLOT_LEFT}
-          y1={y}
-          x2={plotRight}
-          y2={y}
-          stroke={colors.surfaceBorder}
-          strokeOpacity={0.65}
-          strokeWidth={1}
-        />
-      ))}
+      <Defs>
+        <LinearGradient id="dashWeightGrad" x1="0" y1="0" x2="0" y2="1">
+          <Stop offset="0" stopColor={colors.brandSecondary} stopOpacity="0.26" />
+          <Stop offset="1" stopColor={colors.brandSecondary} stopOpacity="0.02" />
+        </LinearGradient>
+      </Defs>
 
-      {/* Vertical grid lines */}
-      {gridCols.map((x, idx) => (
-        <Line
-          key={`v-${idx}`}
-          x1={x}
-          y1={GRID_TOP}
-          x2={x}
-          y2={GRID_BOTTOM}
-          stroke={colors.surfaceBorder}
-          strokeOpacity={0.65}
-          strokeWidth={1}
-        />
-      ))}
-
-      {/* Weight label next to the circle */}
+      {/* Unit header above right Y-axis */}
       <SvgText
-        x={PLOT_LEFT - 8}
-        y={WEIGHT_LINE_Y + 4}
-        fill={colors.brandSecondary}
-        fontSize={12}
+        x={width - 2}
+        y={10}
+        fill={colors.textSecondary}
+        fontSize={10}
         fontWeight="600"
         textAnchor="end"
-        fontFamily={typography.labelLg.fontFamily}
+        fontFamily={typography.labelSm.fontFamily}
       >
-        {weight}
+        kg
       </SvgText>
 
-      {/* Solid white weight baseline across the grid */}
-      <Line
-        x1={PLOT_LEFT}
-        y1={WEIGHT_LINE_Y}
-        x2={plotRight}
-        y2={WEIGHT_LINE_Y}
-        stroke="#FFFFFF"
-        strokeWidth={2}
-      />
+      {/* Horizontal dashed grid lines + right Y-axis ticks */}
+      {ticks.map((tick) => {
+        const y = toY(tick);
+        return (
+          <React.Fragment key={`t-${tick}`}>
+            <Line
+              x1={plotLeft}
+              y1={y}
+              x2={plotRight}
+              y2={y}
+              stroke={colors.surfaceBorder}
+              strokeOpacity={0.75}
+              strokeWidth={1}
+              strokeDasharray="3 3"
+            />
+            <SvgText
+              x={width - 2}
+              y={y + 3.5}
+              fill={colors.textSecondary}
+              fontSize={10.5}
+              fontWeight="500"
+              textAnchor="end"
+              fontFamily={typography.labelSm.fontFamily}
+            >
+              {tick.toFixed(1).replace('.', ',')}
+            </SvgText>
+          </React.Fragment>
+        );
+      })}
 
-      {/* Open ring indicator at the baseline start */}
-      <Circle
-        cx={PLOT_LEFT}
-        cy={WEIGHT_LINE_Y}
-        r={5.5}
-        stroke="#FFFFFF"
-        strokeWidth={2}
-        fill={colors.surfaceMid}
-      />
+      {/* Target weight dashed reference line */}
+      {targetY !== null && (
+        <React.Fragment>
+          <Line
+            x1={plotLeft}
+            y1={targetY}
+            x2={plotRight - 8}
+            y2={targetY}
+            stroke={colors.textPrimary}
+            strokeOpacity={0.65}
+            strokeWidth={1.5}
+            strokeDasharray="4 4"
+          />
+          <Circle
+            cx={plotRight - 4}
+            cy={targetY}
+            r={3.5}
+            stroke={colors.textPrimary}
+            strokeWidth={1.8}
+            fill={colors.surfaceMid}
+          />
+        </React.Fragment>
+      )}
+
+      {/* Recorded weight curve / single point */}
+      {mapped.length === 1 ? (
+        <React.Fragment>
+          <Line
+            x1={plotLeft}
+            y1={lastPt.y}
+            x2={plotRight}
+            y2={lastPt.y}
+            stroke={colors.brandSecondary}
+            strokeWidth={1.6}
+            strokeDasharray="4 4"
+            strokeOpacity={0.45}
+          />
+          <Circle cx={lastPt.x} cy={lastPt.y} r={8.5} fill={colors.brandSecondary} fillOpacity={0.2} />
+          <Circle
+            cx={lastPt.x}
+            cy={lastPt.y}
+            r={4.5}
+            fill={colors.brandSecondary}
+            stroke={colors.surfaceMid}
+            strokeWidth={2}
+          />
+        </React.Fragment>
+      ) : (
+        (() => {
+          const curveD = buildSmoothCurve(mapped);
+          const areaD = `${curveD} L ${lastPt.x.toFixed(1)} ${PLOT_BOTTOM} L ${mapped[0].x.toFixed(1)} ${PLOT_BOTTOM} Z`;
+          return (
+            <React.Fragment>
+              <Path d={areaD} fill="url(#dashWeightGrad)" />
+              <Path
+                d={curveD}
+                stroke={colors.brandSecondary}
+                strokeWidth={2.4}
+                fill="none"
+                strokeLinecap="round"
+              />
+              {mapped.map((pt, idx) => {
+                const isLast = idx === mapped.length - 1;
+                return (
+                  <React.Fragment key={`p-${pt.date}-${idx}`}>
+                    {isLast && (
+                      <Circle cx={pt.x} cy={pt.y} r={8.5} fill={colors.brandSecondary} fillOpacity={0.2} />
+                    )}
+                    <Circle
+                      cx={pt.x}
+                      cy={pt.y}
+                      r={isLast ? 4.5 : 3.2}
+                      fill={isLast ? colors.brandSecondary : colors.surfaceMid}
+                      stroke={colors.brandSecondary}
+                      strokeWidth={1.8}
+                    />
+                  </React.Fragment>
+                );
+              })}
+            </React.Fragment>
+          );
+        })()
+      )}
+
+      {/* Latest weight value annotation */}
+      <SvgText
+        x={Math.max(plotLeft + 20, Math.min(plotRight - 20, lastPt.x))}
+        y={lastPt.y < PLOT_TOP + 16 ? lastPt.y + 16 : lastPt.y - 10}
+        fill={colors.brandPrimary}
+        fontSize={11}
+        fontWeight="700"
+        textAnchor="middle"
+        fontFamily={typography.labelLg.fontFamily}
+      >
+        {lastPt.weightKg.toFixed(1).replace('.', ',')} kg
+      </SvgText>
+
+      {/* X-axis date labels */}
+      {xLabels.map((lbl, idx) => (
+        <SvgText
+          key={`x-${idx}`}
+          x={Math.max(plotLeft + 14, Math.min(plotRight - 14, lbl.x))}
+          y={CHART_HEIGHT - 4}
+          fill={colors.textSecondary}
+          fontSize={10}
+          fontWeight="500"
+          textAnchor="middle"
+          fontFamily={typography.labelSm.fontFamily}
+        >
+          {lbl.text}
+        </SvgText>
+      ))}
     </Svg>
   );
 }

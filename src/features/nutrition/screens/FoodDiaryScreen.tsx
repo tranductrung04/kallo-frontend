@@ -245,8 +245,9 @@ export function FoodDiaryScreen({ navigation }: Props) {
         date={date}
         onClose={() => setSelectedHourForAdd(null)}
         onSelectSearch={(meal: MealSlot) => {
+          const targetHour = selectedHourForAdd ?? undefined;
           setSelectedHourForAdd(null);
-          root?.navigate('FoodSearch', { date, meal });
+          root?.navigate('FoodSearch', { date, meal, hour: targetHour });
         }}
         onSelectScan={(meal: MealSlot) => {
           setSelectedHourForAdd(null);

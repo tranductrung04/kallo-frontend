@@ -30,7 +30,7 @@ export function CyclingWorkoutScreen({ navigation, route }: Props) {
   const { colors: c } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
   const { width: screenWidth } = useWindowDimensions();
-  const { addActivityLog } = useActivity();
+  const { state: activityState, addActivityLog } = useActivity();
   const { state: nutritionState } = useNutrition();
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
@@ -38,7 +38,9 @@ export function CyclingWorkoutScreen({ navigation, route }: Props) {
 
   // User weight fallback
   const userWeight =
-    nutritionState.weightLogs.length > 0
+    activityState.weightLogs.length > 0
+      ? activityState.weightLogs[0].weightKg
+      : nutritionState.weightLogs.length > 0
       ? nutritionState.weightLogs[nutritionState.weightLogs.length - 1].weightKg
       : 65;
 

@@ -7,3 +7,4 @@ export * from './ActivityRowItem';
 export * from './ActivityTypeIcon';
 export * from './StepConnectModal';
 export * from './ShareJourneyModal';
+export * from './IntensityPickerModal';

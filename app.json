@@ -29,20 +29,29 @@
       "expo-asset",
       "expo-status-bar",
       "expo-secure-store",
+      "react-native-health-connect",
       [
         "expo-build-properties",
         {
           "android": {
-            "usesCleartextTraffic": true
+            "usesCleartextTraffic": true,
+            "minSdkVersion": 26
           }
         }
       ]
     ],
     "android": {
-      "package": "com.kallo.mobile"
+      "package": "com.kallo.mobile",
+      "permissions": [
+        "android.permission.health.READ_STEPS",
+        "android.permission.health.READ_HEART_RATE"
+      ]
     },
     "ios": {
-      "bundleIdentifier": "com.kallo.mobile"
+      "bundleIdentifier": "com.kallo.mobile",
+      "infoPlist": {
+        "NSMotionUsageDescription": "Cho phép Kallo đọc số bước chân từ cảm biến vận động để tính calo tiêu hao."
+      }
     },
     "web": {
       "bundler": "metro",

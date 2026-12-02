@@ -62,7 +62,6 @@ import {
   updateAvatar,
   updateMe,
 } from "@/features/auth/api";
-import { API_BASE_URL } from "@/services/api/client";
 import { useNutrition } from "@/features/nutrition/NutritionProvider";
 import { useOfflineSync } from "@/services/offline";
 import {
@@ -74,7 +73,6 @@ import {
 import {
   saveHealthProfile,
   getHealthProfile,
-  recalculateHealthProfile,
   getSystemChronicConditions,
   getUserChronicConditions,
   updateUserChronicConditions,
@@ -104,7 +102,7 @@ export function AccountProfileScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const isDark = theme.scheme === "dark";
-  const { signOut, user, refreshUser, isDemoMode } = useAuth();
+  const { signOut, user, refreshUser } = useAuth();
   const { state: nutritionState } = useNutrition();
   const { isOnline, pendingCount, syncNow, toggleOnlineStatus } =
     useOfflineSync();
@@ -143,7 +141,6 @@ export function AccountProfileScreen({ navigation }: Props) {
   const [profileData, setProfileData] = useState<HealthProfileResponse | null>(
     null,
   );
-  const [recalculating, setRecalculating] = useState(false);
 
   // Form states for Edit Physical Profile
   const [editGender, setEditGender] = useState<"male" | "female">("male");
@@ -434,41 +431,6 @@ export function AccountProfileScreen({ navigation }: Props) {
     });
   };
 
-  const handleRecalculate = async () => {
-    setRecalculating(true);
-    try {
-      const updated = await recalculateHealthProfile();
-      applyProfileData(updated);
-      await AsyncStorage.setItem(
-        "@kallo/health-profile",
-        JSON.stringify(updated),
-      );
-
-      if (updated.goalAdvice === "TARGET_REACHED") {
-        showAlert({
-          variant: "success",
-          title: "🎉 Chúc mừng bạn đã chạm đích!",
-          message:
-            'Bạn đã đạt mốc cân nặng mục tiêu thành công! Kallo đã tự động điều chỉnh kế hoạch sang "Duy trì cân nặng" để bảo toàn vóc dáng.',
-        });
-      } else {
-        showAlert({
-          variant: "success",
-          title: "Tối ưu lại Calo thành công",
-          message: `Mục tiêu dinh dưỡng mới: ${Math.round(updated.dailyCalorieGoal)} kcal/ngày (TDEE: ${Math.round(updated.tdee)} kcal).`,
-        });
-      }
-    } catch (err) {
-      showAlert({
-        variant: "danger",
-        title: "Lỗi",
-        message: "Không thể tính toán lại lúc này. Vui lòng thử lại sau.",
-      });
-    } finally {
-      setRecalculating(false);
-    }
-  };
-
   const handleSavePhysicalProfile = async () => {
     const h = parseFloat(editHeight);
     const w = parseFloat(editWeight);
@@ -751,65 +713,6 @@ export function AccountProfileScreen({ navigation }: Props) {
             />
           </View>
         </View>
-
-        {/* ── Recalculate Recommendation Banner ────────────────────────── */}
-        {profileData?.recalculationRecommended && (
-          <View
-            style={{
-              marginHorizontal: 16,
-              marginBottom: 16,
-              padding: 14,
-              borderRadius: 16,
-              backgroundColor: isDark ? "rgba(139, 87, 232, 0.15)" : "#F3E8FF",
-              borderWidth: 1,
-              borderColor: theme.colors.brandPrimary,
-              flexDirection: "row",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 12,
-            }}
-          >
-            <View style={{ flex: 1, gap: 4 }}>
-              <View
-                style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
-              >
-                <LightningIcon size={16} color={theme.colors.brandPrimary} />
-                <AppText
-                  variant="labelLg"
-                  style={{
-                    color: theme.colors.brandPrimary,
-                    fontWeight: "700",
-                  }}
-                >
-                  Đề xuất cập nhật Calo & TDEE
-                </AppText>
-              </View>
-              <AppText variant="caption" color={theme.colors.textSecondary}>
-                Cân nặng mới ({profileData.latestLoggedWeightKg} kg) đã được ghi
-                nhận. Đề xuất:{" "}
-                {profileData.recommendedDailyCalorieGoal || "tối ưu"} kcal/ngày.
-              </AppText>
-            </View>
-            <TouchableOpacity
-              onPress={handleRecalculate}
-              disabled={recalculating}
-              style={{
-                paddingVertical: 8,
-                paddingHorizontal: 14,
-                backgroundColor: theme.colors.brandPrimary,
-                borderRadius: 10,
-                opacity: recalculating ? 0.7 : 1,
-              }}
-            >
-              <AppText
-                variant="labelMd"
-                style={{ color: "#FFFFFF", fontWeight: "600" }}
-              >
-                {recalculating ? "Đang tính..." : "Áp dụng"}
-              </AppText>
-            </TouchableOpacity>
-          </View>
-        )}
 
         {/* ── Physical Metrics Pill & Sub-actions ──────────────────────── */}
         <View style={styles.metricsCapsuleWrapper}>
@@ -1542,42 +1445,6 @@ export function AccountProfileScreen({ navigation }: Props) {
                 </View>
                 <AppText variant="bodySm" color={theme.colors.textSecondary}>
                   ›
-                </AppText>
-              </TouchableOpacity>
-
-              {/* Data Mode Info */}
-              <TouchableOpacity
-                style={styles.settingsRowItem}
-                onPress={() => {
-                  showAlert({
-                    variant: "info",
-                    title: "Chế độ dữ liệu ứng dụng",
-                    message: isDemoMode
-                      ? "Ứng dụng đang chạy ở Chế độ Demo (Offline) với dữ liệu giả lập.\nĐể chuyển sang backend thật, chạy: npm run env:dev"
-                      : `Ứng dụng đang kết nối với máy chủ Backend thật:\n${API_BASE_URL}\n\nĐể chuyển sang demo, chạy: npm run env:demo`,
-                  });
-                }}
-              >
-                <View
-                  style={{
-                    flexDirection: "row",
-                    alignItems: "center",
-                    gap: 10,
-                  }}
-                >
-                  <GlobeIcon size={18} color={theme.colors.brandPrimary} />
-                  <AppText variant="bodyMd">Chế độ dữ liệu</AppText>
-                </View>
-                <AppText
-                  variant="caption"
-                  color={
-                    isDemoMode
-                      ? theme.colors.vipStreak
-                      : theme.colors.quickScanner
-                  }
-                  style={{ fontWeight: "600" }}
-                >
-                  {isDemoMode ? "Bản Demo (Offline)" : "Backend Thật"}
                 </AppText>
               </TouchableOpacity>
 

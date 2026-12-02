@@ -1,13 +1,16 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import axios from 'axios';
 import { randomUUID } from 'expo-crypto';
 import { api } from '@/services/api/client';
 import { getUserScopedStorageKey } from '@/services/storage/userStorage';
+import { useOfflineSync } from '@/services/offline';
 import { todayKey } from '@/features/nutrition/utils';
 import { toast } from '@/components/common';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { findActivityMeta, mapBackendCodeToActivityType } from './catalog';
+import { findActivityMeta, mapActivityTypeToBackendCode, mapBackendCodeToActivityType } from './catalog';
+import { readNativeHealthData, requestNativeHealthPermission } from './healthNative';
 import {
   aggregateDailyActivity,
   calculateCaloriesBurned,
@@ -15,6 +18,7 @@ import {
   classifyWhrRisk,
   deduplicateSyncLogs,
   estimateStepCalories,
+  toLocalDateKey,
 } from './utils';
 import {
   createActivity,
@@ -29,7 +33,11 @@ import {
   getWeightLogs,
   normalizeIntensity,
   syncHealth,
+  updateActivity,
+  updateWeightLog as apiUpdateWeightLog,
   type ActivityResponse,
+  type ActivityTypeResponse,
+  type CreateActivityInput,
   type DailyActivityStats,
   type HealthProvider,
   type HealthSyncInput,
@@ -40,6 +48,7 @@ import {
 import type {
   ActivityContextValue,
   ActivityLog,
+  ActivityLogInput,
   ActivityState,
   BodyMetricLog,
   HealthSyncLog,
@@ -66,29 +75,50 @@ const initialState: ActivityState = {
     appleHealth: null,
     deviceSensor: null,
   },
+  disconnectedProviders: {
+    healthConnect: false,
+    appleHealth: false,
+    deviceSensor: false,
+  },
   stepGoal: 3000,
   isLoading: false,
   error: null,
 };
 
+function isNetworkError(error: unknown): boolean {
+  return axios.isAxiosError(error) && !error.response;
+}
+
+function isNotFoundOrDeletedError(error: unknown): boolean {
+  if (!axios.isAxiosError(error) || !error.response) return false;
+  const status = error.response.status;
+  const code = (error.response.data as { error?: { code?: string } } | undefined)?.error?.code;
+  return status === 404 || code === 'RECORD_DELETED' || code === 'NOT_FOUND';
+}
+
 function generateLocalId(prefix: string) {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function toActivityLog(res: ActivityResponse): ActivityLog {
-  const date = res.startedAt ? res.startedAt.split('T')[0] : todayKey();
+function toActivityLog(res: ActivityResponse, activityTypes?: ActivityTypeResponse[]): ActivityLog {
+  const date = toLocalDateKey(res.startedAt);
+  const type = mapBackendCodeToActivityType(res.activityType);
   const intensityMap: Record<string, 'low' | 'moderate' | 'high'> = {
     LIGHT: 'low',
     MODERATE: 'moderate',
     VIGOROUS: 'high',
   };
+  const backendLabel = activityTypes?.find(
+    (item) => item.code.toUpperCase() === (res.activityType || '').toUpperCase()
+  )?.nameVi;
+  const fallbackName = backendLabel || findActivityMeta(type).name || res.activityType;
   return {
     id: res.id,
     remoteId: res.id,
     clientUuid: res.clientUuid,
     date,
-    type: mapBackendCodeToActivityType(res.activityType),
-    name: res.note || res.activityType,
+    type,
+    name: res.note?.trim() || fallbackName,
     durationMinutes: res.durationMin,
     caloriesBurned: Math.round(Number(res.caloriesBurned) || 0),
     distanceKm: res.distanceKm != null ? Number(res.distanceKm) : undefined,
@@ -101,7 +131,7 @@ function toActivityLog(res: ActivityResponse): ActivityLog {
 }
 
 function toWeightLogItem(res: WeightLogResponse): WeightLogItem {
-  const date = res.loggedAt ? res.loggedAt.split('T')[0] : todayKey();
+  const date = toLocalDateKey(res.loggedAt);
   return {
     id: res.id,
     clientUuid: res.clientUuid,
@@ -112,15 +142,26 @@ function toWeightLogItem(res: WeightLogResponse): WeightLogItem {
   };
 }
 
+function sortWeightLogsDesc(logs: WeightLogItem[]): WeightLogItem[] {
+  return [...logs].sort((a, b) => {
+    const ta = a.loggedAt || a.date || '';
+    const tb = b.loggedAt || b.date || '';
+    return tb.localeCompare(ta);
+  });
+}
+
 const ActivityContext = createContext<ActivityContextValue | null>(null);
 
 export function ActivityProvider({ children }: React.PropsWithChildren) {
   const { status, user } = useAuth();
+  const { enqueueItem } = useOfflineSync();
   const activeUserId = status === 'signedIn' ? (user?.id ?? null) : null;
   const storageKey = getUserScopedStorageKey(STORAGE_KEY_PREFIX, activeUserId);
   const [state, setState] = useState<ActivityState>(initialState);
   const [ready, setReady] = useState(false);
   const loadedKeyRef = useRef<string | null>(null);
+  const stateRef = useRef<ActivityState>(state);
+  stateRef.current = state;
 
   // ── Load cached local state ───────────────────────────────────
   useEffect(() => {
@@ -146,6 +187,10 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
               ...parsed,
               syncStatus: { ...initialState.syncStatus, ...parsed?.syncStatus },
               lastSyncedAt: { ...initialState.lastSyncedAt, ...parsed?.lastSyncedAt },
+              disconnectedProviders: {
+                ...initialState.disconnectedProviders,
+                ...parsed?.disconnectedProviders,
+              },
             });
           } catch {
             // ignore corrupted local state
@@ -186,11 +231,16 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       ]);
 
       setState((prev) => {
+        const resolvedTypes = typesRes.status === 'fulfilled' ? typesRes.value : prev.activityTypes;
+
         let updatedLogs = [...prev.activityLogs];
         if (activitiesRes.status === 'fulfilled' && activitiesRes.value.items) {
-          const serverLogs = activitiesRes.value.items.map(toActivityLog);
+          const serverLogs = activitiesRes.value.items.map((item) => toActivityLog(item, resolvedTypes));
           const serverMap = new Map(serverLogs.map((item) => [item.clientUuid || item.id, item]));
-          const localOnly = updatedLogs.filter((l) => !(l.clientUuid && serverMap.has(l.clientUuid)));
+          // Only retain unsynced local-only records (no remoteId) so deleted server records don't linger
+          const localOnly = updatedLogs.filter(
+            (l) => !l.remoteId && !(l.clientUuid && serverMap.has(l.clientUuid))
+          );
           const mergedServer = serverLogs.map((s) => {
             const localMatch = updatedLogs.find((l) => l.clientUuid === s.clientUuid || l.id === s.id);
             return localMatch ? { ...localMatch, ...s } : s;
@@ -200,23 +250,35 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
 
         let updatedWeightLogs = [...prev.weightLogs];
         if (weightsRes.status === 'fulfilled' && Array.isArray(weightsRes.value)) {
-          updatedWeightLogs = weightsRes.value.map(toWeightLogItem);
+          updatedWeightLogs = sortWeightLogsDesc(
+            weightsRes.value.map((resItem) => {
+              const mapped = toWeightLogItem(resItem);
+              const localMatch = prev.weightLogs.find(
+                (w) =>
+                  w.id === mapped.id ||
+                  (mapped.clientUuid && w.clientUuid === mapped.clientUuid) ||
+                  w.date === mapped.date
+              );
+              return localMatch?.photoUri ? { ...mapped, photoUri: localMatch.photoUri } : mapped;
+            })
+          );
         }
 
         const newSyncStatus = { ...prev.syncStatus };
         const newLastSyncedAt = { ...prev.lastSyncedAt };
+        const disconnected = prev.disconnectedProviders ?? {};
         if (statusRes.status === 'fulfilled' && Array.isArray(statusRes.value)) {
           for (const item of statusRes.value) {
             if (item.provider === 'HEALTH_CONNECT') {
-              newSyncStatus.healthConnect = 'CONNECTED';
+              if (!disconnected.healthConnect) newSyncStatus.healthConnect = 'CONNECTED';
               if (item.lastSyncedAt) newLastSyncedAt.healthConnect = item.lastSyncedAt;
             }
             if (item.provider === 'HEALTHKIT') {
-              newSyncStatus.appleHealth = 'CONNECTED';
+              if (!disconnected.appleHealth) newSyncStatus.appleHealth = 'CONNECTED';
               if (item.lastSyncedAt) newLastSyncedAt.appleHealth = item.lastSyncedAt;
             }
             if (item.provider === 'DEVICE_SENSOR') {
-              newSyncStatus.deviceSensor = 'CONNECTED';
+              if (!disconnected.deviceSensor) newSyncStatus.deviceSensor = 'CONNECTED';
               if (item.lastSyncedAt) newLastSyncedAt.deviceSensor = item.lastSyncedAt;
             }
           }
@@ -231,7 +293,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
           ...prev,
           activityLogs: updatedLogs,
           weightLogs: updatedWeightLogs,
-          activityTypes: typesRes.status === 'fulfilled' ? typesRes.value : prev.activityTypes,
+          activityTypes: resolvedTypes,
           syncStatus: newSyncStatus,
           lastSyncedAt: newLastSyncedAt,
           dailySummary: updatedDailySummary,
@@ -254,10 +316,12 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
   const refreshActivities = useCallback(async () => {
     try {
       const res = await getActivities({ size: 100 });
-      const serverLogs = res.items.map(toActivityLog);
       setState((prev) => {
+        const serverLogs = res.items.map((item) => toActivityLog(item, prev.activityTypes));
         const serverMap = new Map(serverLogs.map((item) => [item.clientUuid || item.id, item]));
-        const localOnly = prev.activityLogs.filter((l) => !(l.clientUuid && serverMap.has(l.clientUuid)));
+        const localOnly = prev.activityLogs.filter(
+          (l) => !l.remoteId && !(l.clientUuid && serverMap.has(l.clientUuid))
+        );
         return {
           ...prev,
           activityLogs: [...serverLogs, ...localOnly],
@@ -273,8 +337,21 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
   const refreshWeightLogs = useCallback(async () => {
     try {
       const res = await getWeightLogs();
-      const items = res.map(toWeightLogItem);
-      setState((prev) => ({ ...prev, weightLogs: items }));
+      setState((prev) => {
+        const items = sortWeightLogsDesc(
+          res.map((resItem) => {
+            const mapped = toWeightLogItem(resItem);
+            const localMatch = prev.weightLogs.find(
+              (w) =>
+                w.id === mapped.id ||
+                (mapped.clientUuid && w.clientUuid === mapped.clientUuid) ||
+                w.date === mapped.date
+            );
+            return localMatch?.photoUri ? { ...mapped, photoUri: localMatch.photoUri } : mapped;
+          })
+        );
+        return { ...prev, weightLogs: items };
+      });
     } catch (err) {
       const msg = getActivityApiErrorMessage(err);
       setState((prev) => ({ ...prev, error: msg }));
@@ -288,15 +365,16 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       setState((prev) => {
         const newSyncStatus = { ...prev.syncStatus };
         const newLastSyncedAt = { ...prev.lastSyncedAt };
+        const disconnected = prev.disconnectedProviders ?? {};
         for (const item of statuses) {
           if (item.provider === 'HEALTH_CONNECT') {
-            newSyncStatus.healthConnect = 'CONNECTED';
+            if (!disconnected.healthConnect) newSyncStatus.healthConnect = 'CONNECTED';
             if (item.lastSyncedAt) newLastSyncedAt.healthConnect = item.lastSyncedAt;
           } else if (item.provider === 'HEALTHKIT') {
-            newSyncStatus.appleHealth = 'CONNECTED';
+            if (!disconnected.appleHealth) newSyncStatus.appleHealth = 'CONNECTED';
             if (item.lastSyncedAt) newLastSyncedAt.appleHealth = item.lastSyncedAt;
           } else if (item.provider === 'DEVICE_SENSOR') {
-            newSyncStatus.deviceSensor = 'CONNECTED';
+            if (!disconnected.deviceSensor) newSyncStatus.deviceSensor = 'CONNECTED';
             if (item.lastSyncedAt) newLastSyncedAt.deviceSensor = item.lastSyncedAt;
           }
         }
@@ -336,10 +414,11 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
 
   // ── Add Activity Log ──────────────────────────────────────────
   const addActivityLog = useCallback(
-    (input: Omit<ActivityLog, 'id' | 'caloriesBurned'> & { caloriesBurned?: number; id?: string; silentToast?: boolean }): ActivityLog => {
+    (input: ActivityLogInput): ActivityLog => {
       const meta = findActivityMeta(input.type);
+      const currentState = stateRef.current;
       const latestWeight =
-        state.weightLogs.length > 0 ? state.weightLogs[0].weightKg : 65;
+        currentState.weightLogs.length > 0 ? currentState.weightLogs[0].weightKg : 65;
       const calories =
         input.caloriesBurned ??
         calculateCaloriesBurned(meta.met, latestWeight, input.durationMinutes);
@@ -367,20 +446,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         timestamp: startedAt,
       };
 
-      // Toast notification: hiển thị thông báo thêm hoạt động thành công
-      if (!input.silentToast) {
-        const details = [
-          `${log.durationMinutes} phút`,
-          log.distanceKm ? `${log.distanceKm} km` : null,
-          `-${log.caloriesBurned} kcal`,
-        ]
-          .filter(Boolean)
-          .join(' • ');
-
-        toast.success(`Đã ghi nhận ${log.name} (${details})`, {
-          title: 'Thêm hoạt động thành công',
-        });
-      }
+      const prevSummarySnapshot = currentState.dailySummary[date];
 
       // Optimistic update
       setState((prev) => {
@@ -421,18 +487,26 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         };
       });
 
-      // Async backend call
-      void createActivity({
+      const backendActivityType = mapActivityTypeToBackendCode(
+        input.type,
+        currentState.activityTypes,
+        input.backendCode
+      );
+      const createPayload: CreateActivityInput = {
         clientUuid,
-        activityType: input.type,
+        activityType: backendActivityType,
         intensity: normalizeIntensity(input.intensity),
         startedAt,
         durationMin: input.durationMinutes,
         distanceKm: input.distanceKm,
         note: input.name || meta.name,
         source: input.source === 'GPS' || input.source === 'SENSOR' ? input.source : 'MANUAL',
-      })
+      };
+
+      // Async backend call
+      void createActivity(createPayload)
         .then((res) => {
+          const syncedCalories = Math.round(Number(res.caloriesBurned) || log.caloriesBurned);
           setState((prev) => ({
             ...prev,
             activityLogs: prev.activityLogs.map((item) =>
@@ -441,11 +515,26 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
                     ...item,
                     id: res.id,
                     remoteId: res.id,
-                    caloriesBurned: Math.round(Number(res.caloriesBurned) || item.caloriesBurned),
+                    caloriesBurned: syncedCalories,
                   }
                 : item
             ),
           }));
+
+          if (!input.silentToast) {
+            const details = [
+              `${log.durationMinutes} phút`,
+              log.distanceKm ? `${log.distanceKm} km` : null,
+              `-${syncedCalories} kcal`,
+            ]
+              .filter(Boolean)
+              .join(' • ');
+
+            toast.success(`Đã ghi nhận ${log.name} (${details})`, {
+              title: 'Thêm hoạt động thành công',
+            });
+          }
+
           void getActivitySummary({ date })
             .then((stats) => {
               if (stats && stats[0]) {
@@ -460,75 +549,225 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         .catch((err) => {
           const msg = getActivityApiErrorMessage(err);
           console.warn('[ActivityProvider] createActivity backend error:', msg);
-          setState((prev) => ({ ...prev, error: msg }));
+
+          if (isNetworkError(err)) {
+            enqueueItem('ACTIVITY_LOG', createPayload, clientUuid);
+            if (!input.silentToast) {
+              toast.info(`Đã lưu tạm ${log.name}, sẽ tự đồng bộ khi có mạng.`, {
+                title: 'Đang ngoại tuyến',
+              });
+            }
+            return;
+          }
+
+          // Server rejected (4xx/5xx): rollback optimistic update & notify user
+          setState((prev) => {
+            const updatedDailySummary = { ...prev.dailySummary };
+            if (prevSummarySnapshot) {
+              updatedDailySummary[date] = prevSummarySnapshot;
+            } else {
+              delete updatedDailySummary[date];
+            }
+            return {
+              ...prev,
+              activityLogs: prev.activityLogs.filter(
+                (item) => item.clientUuid !== clientUuid && item.id !== clientUuid
+              ),
+              dailySummary: updatedDailySummary,
+              error: msg,
+            };
+          });
+
+          if (!input.silentToast) {
+            toast.error(msg, { title: 'Không thể lưu hoạt động' });
+          }
         });
 
       return log;
     },
-    [state.weightLogs]
+    [enqueueItem]
+  );
+
+  // ── Update Activity Log ───────────────────────────────────────
+  const updateActivityLog = useCallback(
+    async (
+      id: string,
+      updates: Partial<
+        Pick<ActivityLog, 'type' | 'name' | 'durationMinutes' | 'distanceKm' | 'intensity' | 'date' | 'timestamp' | 'note'>
+      > & { backendCode?: string }
+    ): Promise<ActivityLog | null> => {
+      const currentState = stateRef.current;
+      const target = currentState.activityLogs.find(
+        (item) => item.id === id || item.clientUuid === id || item.remoteId === id
+      );
+      if (!target) return null;
+
+      const nextType = updates.type ?? target.type;
+      const nextDate = updates.date ?? target.date;
+      const nextDuration = updates.durationMinutes ?? target.durationMinutes;
+      const nextDistance = updates.distanceKm !== undefined ? updates.distanceKm : target.distanceKm;
+      const nextIntensity = updates.intensity ?? target.intensity;
+      const nextName = updates.name ?? target.name;
+      const nextStartedAt =
+        updates.timestamp ??
+        target.timestamp ??
+        (nextDate === todayKey() ? new Date().toISOString() : `${nextDate}T12:00:00.000Z`);
+
+      const optimisticLog: ActivityLog = {
+        ...target,
+        type: nextType,
+        date: nextDate,
+        durationMinutes: nextDuration,
+        distanceKm: nextDistance,
+        intensity: nextIntensity,
+        name: nextName,
+        note: updates.note ?? nextName,
+        timestamp: nextStartedAt,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        activityLogs: prev.activityLogs.map((item) =>
+          item.id === target.id ? optimisticLog : item
+        ),
+        error: null,
+      }));
+
+      if (!target.remoteId) {
+        return optimisticLog;
+      }
+
+      try {
+        const res = await updateActivity(target.remoteId, {
+          activityType: mapActivityTypeToBackendCode(nextType, currentState.activityTypes, updates.backendCode),
+          intensity: normalizeIntensity(nextIntensity),
+          startedAt: nextStartedAt,
+          durationMin: nextDuration,
+          distanceKm: nextDistance,
+          note: updates.note ?? nextName,
+          clientUpdatedAt: new Date().toISOString(),
+        });
+        const synced = toActivityLog(res, currentState.activityTypes);
+        setState((prev) => ({
+          ...prev,
+          activityLogs: prev.activityLogs.map((item) =>
+            item.id === target.id || item.remoteId === res.id ? synced : item
+          ),
+        }));
+        void getActivitySummary({ date: synced.date })
+          .then((stats) => {
+            if (stats[0]) {
+              setState((prev) => ({
+                ...prev,
+                dailySummary: { ...prev.dailySummary, [synced.date]: stats[0] },
+              }));
+            }
+          })
+          .catch(() => undefined);
+        return synced;
+      } catch (err) {
+        const msg = getActivityApiErrorMessage(err);
+        console.warn('[ActivityProvider] updateActivity error:', msg);
+        setState((prev) => ({
+          ...prev,
+          activityLogs: prev.activityLogs.map((item) => (item.id === target.id ? target : item)),
+          error: msg,
+        }));
+        toast.error(msg, { title: 'Không thể cập nhật hoạt động' });
+        return null;
+      }
+    },
+    []
   );
 
   // ── Delete Activity Log ───────────────────────────────────────
-  const deleteActivityLog = useCallback(
-    (id: string) => {
-      const target = state.activityLogs.find(
-        (item) => item.id === id || item.clientUuid === id || item.remoteId === id
+  const deleteActivityLog = useCallback((id: string) => {
+    const currentState = stateRef.current;
+    const target = currentState.activityLogs.find(
+      (item) => item.id === id || item.clientUuid === id || item.remoteId === id
+    );
+    const date = target?.date;
+    const targetCalories = target?.caloriesBurned || 0;
+    const targetDuration = target?.durationMinutes || 0;
+    const prevSummarySnapshot = date ? currentState.dailySummary[date] : undefined;
+
+    setState((prev) => {
+      const nextLogs = prev.activityLogs.filter(
+        (item) => item.id !== id && item.clientUuid !== id && item.remoteId !== id
       );
-      const date = target?.date;
-      const targetCalories = target?.caloriesBurned || 0;
-      const targetDuration = target?.durationMinutes || 0;
-
-      setState((prev) => {
-        const nextLogs = prev.activityLogs.filter(
-          (item) => item.id !== id && item.clientUuid !== id && item.remoteId !== id
-        );
-        const updatedDailySummary = { ...prev.dailySummary };
-        if (date && updatedDailySummary[date]) {
-          const curr = updatedDailySummary[date];
-          updatedDailySummary[date] = {
-            ...curr,
-            activityCalories: Math.max(0, (curr.activityCalories || 0) - targetCalories),
-            totalCaloriesBurned: Math.max(0, (curr.totalCaloriesBurned || 0) - targetCalories),
-            activeMinutes: Math.max(0, (curr.activeMinutes || 0) - targetDuration),
-          };
-        }
-        return {
-          ...prev,
-          activityLogs: nextLogs,
-          dailySummary: updatedDailySummary,
+      const updatedDailySummary = { ...prev.dailySummary };
+      if (date && updatedDailySummary[date]) {
+        const curr = updatedDailySummary[date];
+        updatedDailySummary[date] = {
+          ...curr,
+          activityCalories: Math.max(0, (curr.activityCalories || 0) - targetCalories),
+          totalCaloriesBurned: Math.max(0, (curr.totalCaloriesBurned || 0) - targetCalories),
+          activeMinutes: Math.max(0, (curr.activeMinutes || 0) - targetDuration),
         };
-      });
+      }
+      return {
+        ...prev,
+        activityLogs: nextLogs,
+        dailySummary: updatedDailySummary,
+      };
+    });
 
-      const apiId = target?.remoteId || target?.id || id;
-      void deleteActivity(apiId)
-        .then(() => {
-          if (date) {
-            void getActivitySummary({ date })
-              .then((stats) => {
-                if (stats && stats[0]) {
-                  setState((prev) => ({
-                    ...prev,
-                    dailySummary: { ...prev.dailySummary, [date]: stats[0] },
-                  }));
-                }
-              })
-              .catch(() => undefined);
-          }
-        })
-        .catch((err) => {
-          const msg = getActivityApiErrorMessage(err);
-          console.warn('[ActivityProvider] deleteActivity error:', msg);
-        });
-    },
-    [state.activityLogs]
-  );
+    // If this record was never synced to the server, no remote DELETE is needed
+    if (target && !target.remoteId) {
+      return;
+    }
+
+    const apiId = target?.remoteId || id;
+    void deleteActivity(apiId)
+      .then(() => {
+        if (date) {
+          void getActivitySummary({ date })
+            .then((stats) => {
+              if (stats && stats[0]) {
+                setState((prev) => ({
+                  ...prev,
+                  dailySummary: { ...prev.dailySummary, [date]: stats[0] },
+                }));
+              }
+            })
+            .catch(() => undefined);
+        }
+      })
+      .catch((err) => {
+        if (isNotFoundOrDeletedError(err)) return;
+        const msg = getActivityApiErrorMessage(err);
+        console.warn('[ActivityProvider] deleteActivity error:', msg);
+        // Rollback optimistic deletion
+        if (target) {
+          setState((prev) => {
+            const updatedDailySummary = { ...prev.dailySummary };
+            if (date && prevSummarySnapshot) {
+              updatedDailySummary[date] = prevSummarySnapshot;
+            }
+            return {
+              ...prev,
+              activityLogs: [target, ...prev.activityLogs],
+              dailySummary: updatedDailySummary,
+              error: msg,
+            };
+          });
+        }
+        toast.error(msg, { title: 'Không thể xoá hoạt động' });
+      });
+  }, []);
 
   // ── Weight Logs ───────────────────────────────────────────────
   const addWeightLog = useCallback(
-    async (weightKg: number, date = todayKey(), note?: string): Promise<WeightLogItem | null> => {
+    async (
+      weightKg: number,
+      date = todayKey(),
+      note?: string,
+      photoUri?: string
+    ): Promise<WeightLogItem | null> => {
       if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 300) return null;
       const clientUuid = randomUUID();
       const loggedAt = date === todayKey() ? new Date().toISOString() : `${date}T12:00:00.000Z`;
+      const prevWeightLogs = stateRef.current.weightLogs;
 
       const localItem: WeightLogItem = {
         id: clientUuid,
@@ -537,78 +776,171 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         loggedAt,
         date,
         note,
+        photoUri,
       };
 
       setState((prev) => ({
         ...prev,
-        weightLogs: [localItem, ...prev.weightLogs.filter((w) => w.date !== date)],
+        weightLogs: sortWeightLogsDesc([localItem, ...prev.weightLogs.filter((w) => w.date !== date)]),
         error: null,
       }));
 
+      const payload = { clientUuid, weightKg, loggedAt, note };
       try {
-        const res = await createWeightLog({ clientUuid, weightKg, loggedAt, note });
-        const savedItem = toWeightLogItem(res);
+        const res = await createWeightLog(payload);
+        const savedItem: WeightLogItem = {
+          ...toWeightLogItem(res),
+          ...(photoUri ? { photoUri } : {}),
+        };
         setState((prev) => ({
           ...prev,
-          weightLogs: prev.weightLogs.map((w) => (w.clientUuid === clientUuid ? savedItem : w)),
+          weightLogs: sortWeightLogsDesc(
+            prev.weightLogs.map((w) => (w.clientUuid === clientUuid ? savedItem : w))
+          ),
         }));
         return savedItem;
       } catch (err) {
         const msg = getActivityApiErrorMessage(err);
         console.warn('[ActivityProvider] createWeightLog error:', msg);
-        setState((prev) => ({ ...prev, error: msg }));
-        return localItem;
+        if (isNetworkError(err)) {
+          enqueueItem('WEIGHT_LOG', payload, clientUuid);
+          toast.info('Đã lưu cân nặng ngoại tuyến, sẽ tự đồng bộ khi có mạng.', {
+            title: 'Đang ngoại tuyến',
+          });
+          return localItem;
+        }
+        // Rollback on server rejection
+        setState((prev) => ({
+          ...prev,
+          weightLogs: prevWeightLogs,
+          error: msg,
+        }));
+        toast.error(msg, { title: 'Không thể lưu cân nặng' });
+        return null;
+      }
+    },
+    [enqueueItem]
+  );
+
+  const updateWeightLog = useCallback(
+    async (id: string, weightKg: number, date?: string, note?: string): Promise<WeightLogItem | null> => {
+      if (!Number.isFinite(weightKg) || weightKg < 20 || weightKg > 300) return null;
+      const prevWeightLogs = stateRef.current.weightLogs;
+      const target = prevWeightLogs.find((w) => w.id === id || w.clientUuid === id);
+      if (!target) return null;
+
+      const nextDate = date ?? target.date;
+      const nextLoggedAt =
+        date && date !== target.date
+          ? date === todayKey()
+            ? new Date().toISOString()
+            : `${date}T12:00:00.000Z`
+          : target.loggedAt;
+
+      const optimistic: WeightLogItem = {
+        ...target,
+        weightKg,
+        date: nextDate,
+        loggedAt: nextLoggedAt,
+        note: note !== undefined ? note : target.note,
+      };
+
+      setState((prev) => ({
+        ...prev,
+        weightLogs: prev.weightLogs.map((w) => (w.id === target.id ? optimistic : w)),
+        error: null,
+      }));
+
+      try {
+        const res = await apiUpdateWeightLog(target.id, {
+          weightKg,
+          loggedAt: nextLoggedAt,
+          note: note !== undefined ? note : target.note,
+          clientUpdatedAt: new Date().toISOString(),
+        });
+        const synced = toWeightLogItem(res);
+        setState((prev) => ({
+          ...prev,
+          weightLogs: prev.weightLogs.map((w) => (w.id === target.id ? synced : w)),
+        }));
+        return synced;
+      } catch (err) {
+        const msg = getActivityApiErrorMessage(err);
+        console.warn('[ActivityProvider] updateWeightLog error:', msg);
+        setState((prev) => ({
+          ...prev,
+          weightLogs: prevWeightLogs,
+          error: msg,
+        }));
+        toast.error(msg, { title: 'Không thể cập nhật cân nặng' });
+        return null;
       }
     },
     []
   );
 
   const deleteWeightLog = useCallback(async (id: string): Promise<boolean> => {
+    const prevWeightLogs = stateRef.current.weightLogs;
+    const target = prevWeightLogs.find((w) => w.id === id || w.clientUuid === id);
+
     setState((prev) => ({
       ...prev,
       weightLogs: prev.weightLogs.filter((w) => w.id !== id && w.clientUuid !== id),
     }));
+
+    // If local-only unsynced weight log (id === clientUuid), no remote delete needed
+    if (target && target.clientUuid && target.id === target.clientUuid) {
+      return true;
+    }
+
     try {
-      await apiDeleteWeightLog(id);
+      await apiDeleteWeightLog(target?.id || id);
       return true;
     } catch (err) {
-      console.warn('[ActivityProvider] deleteWeightLog error:', err);
+      if (isNotFoundOrDeletedError(err)) return true;
+      const msg = getActivityApiErrorMessage(err);
+      console.warn('[ActivityProvider] deleteWeightLog error:', msg);
+      setState((prev) => ({
+        ...prev,
+        weightLogs: prevWeightLogs,
+        error: msg,
+      }));
+      toast.error(msg, { title: 'Không thể xoá bản ghi cân nặng' });
       return false;
     }
   }, []);
 
   const getActivitiesForDate = useCallback(
     (date: string) => {
-      const dayKey = (date || '').split('T')[0];
-      return state.activityLogs.filter(
-        (item) => (item.date || '').split('T')[0] === dayKey
-      );
+      const dayKey = toLocalDateKey(date);
+      return state.activityLogs.filter((item) => toLocalDateKey(item.date) === dayKey);
     },
     [state.activityLogs]
   );
 
   const getTotalCaloriesBurnedForDate = useCallback(
     (date: string) => {
-      const dayKey = (date || '').split('T')[0];
+      const dayKey = toLocalDateKey(date);
+      const serverSummary = state.dailySummary[dayKey];
+      // Prefer server-aggregated summary when available so backend deduplication (FR-ACT-08) is respected
+      if (serverSummary && serverSummary.totalCaloriesBurned != null) {
+        return Math.round(Number(serverSummary.totalCaloriesBurned));
+      }
       const summary = aggregateDailyActivity(state.activityLogs, state.syncLogs, dayKey);
-      const serverTotal =
-        state.dailySummary[dayKey]?.totalCaloriesBurned != null
-          ? Math.round(Number(state.dailySummary[dayKey].totalCaloriesBurned))
-          : 0;
-      return Math.max(serverTotal, summary.totalCaloriesBurned);
+      return summary.totalCaloriesBurned;
     },
     [state.activityLogs, state.syncLogs, state.dailySummary]
   );
 
   const getTotalStepsForDate = useCallback(
     (date: string) => {
-      const dayKey = (date || '').split('T')[0];
+      const dayKey = toLocalDateKey(date);
+      const serverSummary = state.dailySummary[dayKey];
+      if (serverSummary && serverSummary.totalSteps != null) {
+        return Number(serverSummary.totalSteps);
+      }
       const summary = aggregateDailyActivity(state.activityLogs, state.syncLogs, dayKey);
-      const serverSteps =
-        state.dailySummary[dayKey]?.totalSteps != null
-          ? Number(state.dailySummary[dayKey].totalSteps)
-          : 0;
-      return Math.max(serverSteps, summary.totalSteps);
+      return summary.totalSteps;
     },
     [state.activityLogs, state.syncLogs, state.dailySummary]
   );
@@ -622,14 +954,19 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
           : source === 'APPLE_HEALTH'
           ? 'appleHealth'
           : 'deviceSensor';
+      const permStatus = await requestNativeHealthPermission(source);
       setState((prev) => ({
         ...prev,
         syncStatus: {
           ...prev.syncStatus,
-          [key]: 'CONNECTED',
+          [key]: permStatus,
+        },
+        disconnectedProviders: {
+          ...prev.disconnectedProviders,
+          [key]: permStatus !== 'CONNECTED',
         },
       }));
-      return 'CONNECTED';
+      return permStatus;
     },
     []
   );
@@ -647,6 +984,10 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         syncStatus: {
           ...prev.syncStatus,
           [key]: 'NOT_GRANTED',
+        },
+        disconnectedProviders: {
+          ...prev.disconnectedProviders,
+          [key]: true,
         },
       }));
     },
@@ -666,66 +1007,70 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
   const syncHealthData = useCallback(
     async (
       preferredSource?: 'HEALTH_CONNECT' | 'APPLE_HEALTH' | 'DEVICE_SENSOR',
-      options?: { steps?: number; heartRate?: number; date?: string }
+      options?: {
+        steps?: number;
+        heartRate?: number;
+        heartRateMin?: number;
+        heartRateMax?: number;
+        date?: string;
+      }
     ): Promise<{
       success: boolean;
       newSteps: number;
       newCalories: number;
       duplicate: boolean;
       response?: HealthSyncResponse;
+      error?: string;
     }> => {
       const source: 'HEALTH_CONNECT' | 'APPLE_HEALTH' | 'DEVICE_SENSOR' =
         preferredSource || (Platform.OS === 'ios' ? 'APPLE_HEALTH' : 'HEALTH_CONNECT');
       const date = options?.date || todayKey();
 
-      // Fixed daily external ID based on date and provider to guarantee idempotency (AC2)
-      const externalId = `sync-${source.toLowerCase()}-${date}`;
-      const existingToday = state.syncLogs.find(
-        (l) => l.date === date && l.source === source && l.externalId === externalId
-      );
+      const now = new Date();
+      const [yStr, mStr, dStr] = date.split('-');
+      const targetYear = Number(yStr) || now.getFullYear();
+      const targetMonth = (Number(mStr) || now.getMonth() + 1) - 1;
+      const targetDay = Number(dStr) || now.getDate();
+      const startDate = new Date(targetYear, targetMonth, targetDay, 0, 0, 0, 0);
+      const endDate =
+        date === todayKey()
+          ? now
+          : new Date(targetYear, targetMonth, targetDay, 23, 59, 59, 999);
 
-      // Stable steps calculation: use custom passed steps or existing or default base
-      const baseSteps = options?.steps ?? (existingToday ? existingToday.steps : 6540);
-      const latestWeight = state.weightLogs.length > 0 ? state.weightLogs[0].weightKg : 65;
-      const baseCalories = estimateStepCalories(baseSteps, latestWeight);
-      const heartRate = options?.heartRate ?? (existingToday?.heartRateAvg ?? 72);
+      const hasExplicitInput =
+        options?.steps !== undefined || options?.heartRate !== undefined;
 
-      const incoming: HealthSyncLog = {
-        id: existingToday ? existingToday.id : generateLocalId('sync'),
-        date,
-        source,
-        externalId,
-        steps: baseSteps,
-        caloriesBurned: baseCalories,
-        heartRateAvg: heartRate,
-        heartRateMin: 58,
-        heartRateMax: 112,
-        syncedAt: new Date().toISOString(),
-        status: 'SUCCESS',
-      };
+      let realSteps: number | null = options?.steps ?? null;
+      let realHeartRate: number | null = options?.heartRate ?? null;
+      let realHeartRateMin: number | null = options?.heartRateMin ?? null;
+      let realHeartRateMax: number | null = options?.heartRateMax ?? null;
+      let dataOrigin: string | undefined;
 
-      const result = deduplicateSyncLogs(state.syncLogs, incoming);
-      const key =
-        source === 'HEALTH_CONNECT'
-          ? 'healthConnect'
-          : source === 'APPLE_HEALTH'
-          ? 'appleHealth'
-          : 'deviceSensor';
+      if (!hasExplicitInput) {
+        const nativeData = await readNativeHealthData(source, startDate, endDate);
+        if (!nativeData.available) {
+          const errMsg =
+            nativeData.error ||
+            'Không thể đọc dữ liệu thực từ thiết bị. Vui lòng kiểm tra quyền truy cập sức khoẻ.';
+          setState((prev) => ({ ...prev, error: errMsg }));
+          return {
+            success: false,
+            newSteps: 0,
+            newCalories: 0,
+            duplicate: false,
+            error: errMsg,
+          };
+        }
+        realSteps = nativeData.steps;
+        realHeartRate = nativeData.heartRateAvg;
+        realHeartRateMin = nativeData.heartRateMin;
+        realHeartRateMax = nativeData.heartRateMax;
+        dataOrigin = nativeData.dataOrigin;
+      }
 
-      setState((prev) => ({
-        ...prev,
-        syncLogs: result.updated,
-        syncStatus: {
-          ...prev.syncStatus,
-          [key]: 'CONNECTED',
-        },
-        lastSyncedAt: {
-          ...prev.lastSyncedAt,
-          [key]: incoming.syncedAt,
-        },
-      }));
+      const startOfDay = startDate.toISOString();
+      const endOfDay = endDate.toISOString();
 
-      // Call backend POST /api/health-sync
       const provider: HealthProvider =
         source === 'APPLE_HEALTH'
           ? 'HEALTHKIT'
@@ -733,63 +1078,153 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
           ? 'DEVICE_SENSOR'
           : 'HEALTH_CONNECT';
 
-      const now = new Date();
-      const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
-      const endOfDay = now.toISOString();
+      const records: HealthSyncInput['records'] = [];
+      if (realSteps !== null && Number.isFinite(realSteps) && realSteps >= 0) {
+        records.push({
+          dataType: 'STEPS',
+          externalId: `steps-${source.toLowerCase()}-${date}`,
+          startTime: startOfDay,
+          endTime: endOfDay,
+          value: Math.round(realSteps),
+          ...(dataOrigin ? { dataOrigin } : {}),
+        });
+      }
+      if (realHeartRate !== null && Number.isFinite(realHeartRate) && realHeartRate > 0) {
+        records.push({
+          dataType: 'HEART_RATE',
+          externalId: `hr-${source.toLowerCase()}-${date}`,
+          startTime: startOfDay,
+          endTime: endOfDay,
+          value: Math.round(realHeartRate),
+          ...(realHeartRateMin !== null ? { valueMin: Math.round(realHeartRateMin) } : {}),
+          ...(realHeartRateMax !== null ? { valueMax: Math.round(realHeartRateMax) } : {}),
+          ...(dataOrigin ? { dataOrigin } : {}),
+        });
+      }
 
-      const syncPayload: HealthSyncInput = {
-        provider,
-        records: [
-          {
-            dataType: 'STEPS',
-            externalId: `steps-${source.toLowerCase()}-${date}`,
-            startTime: startOfDay,
-            endTime: endOfDay,
-            value: baseSteps,
-          },
-          {
-            dataType: 'HEART_RATE',
-            externalId: `hr-${source.toLowerCase()}-${date}`,
-            startTime: startOfDay,
-            endTime: endOfDay,
-            value: heartRate,
-            valueMin: 58,
-            valueMax: 112,
-          },
-        ],
-      };
-
-      try {
-        const syncRes = await syncHealth(syncPayload);
-
-        // Re-fetch daily summary from server to update step totals from server aggregation
-        void getActivitySummary({ date }).then((stats) => {
+      if (records.length === 0) {
+        // Device returned no step or heart rate samples for this range; sync server summary only
+        try {
+          const stats = await getActivitySummary({ date });
           if (stats[0]) {
             setState((prev) => ({
               ...prev,
               dailySummary: { ...prev.dailySummary, [date]: stats[0] },
             }));
           }
-        }).catch(() => undefined);
-
+        } catch {
+          // ignore
+        }
         return {
           success: true,
+          newSteps: 0,
+          newCalories: 0,
+          duplicate: true,
+        };
+      }
+
+      const syncPayload: HealthSyncInput = { provider, records };
+
+      try {
+        const syncRes = await syncHealth(syncPayload);
+
+        if (syncRes.rejected && syncRes.rejected.length > 0) {
+          console.warn('[ActivityProvider] syncHealth rejected records:', syncRes.rejected);
+        }
+
+        const currentState = stateRef.current;
+        const externalId = `sync-${source.toLowerCase()}-${date}`;
+        const existingToday = currentState.syncLogs.find(
+          (l) => l.date === date && l.source === source && l.externalId === externalId
+        );
+
+        let serverSummary: DailyActivityStats | undefined;
+        try {
+          const stats = await getActivitySummary({ date });
+          serverSummary = stats[0];
+        } catch {
+          // ignore summary refresh failure
+        }
+
+        const syncedSteps =
+          serverSummary?.totalSteps != null
+            ? Number(serverSummary.totalSteps)
+            : realSteps ?? 0;
+        const latestWeight =
+          currentState.weightLogs.length > 0 ? currentState.weightLogs[0].weightKg : 65;
+        const syncedCalories =
+          serverSummary?.stepCalories != null
+            ? Math.round(Number(serverSummary.stepCalories))
+            : estimateStepCalories(syncedSteps, latestWeight);
+        const syncedHeartRate =
+          serverSummary?.averageHeartRate != null
+            ? Math.round(Number(serverSummary.averageHeartRate))
+            : realHeartRate ?? undefined;
+
+        const incoming: HealthSyncLog = {
+          id: existingToday ? existingToday.id : generateLocalId('sync'),
+          date,
+          source,
+          externalId,
+          steps: syncedSteps,
+          caloriesBurned: syncedCalories,
+          heartRateAvg: syncedHeartRate,
+          heartRateMin: realHeartRateMin ?? undefined,
+          heartRateMax: realHeartRateMax ?? undefined,
+          syncedAt: new Date().toISOString(),
+          status: 'SUCCESS',
+        };
+
+        const result = deduplicateSyncLogs(currentState.syncLogs, incoming);
+        const key =
+          source === 'HEALTH_CONNECT'
+            ? 'healthConnect'
+            : source === 'APPLE_HEALTH'
+            ? 'appleHealth'
+            : 'deviceSensor';
+
+        setState((prev) => ({
+          ...prev,
+          syncLogs: result.updated,
+          syncStatus: {
+            ...prev.syncStatus,
+            [key]: 'CONNECTED',
+          },
+          disconnectedProviders: {
+            ...prev.disconnectedProviders,
+            [key]: false,
+          },
+          lastSyncedAt: {
+            ...prev.lastSyncedAt,
+            [key]: incoming.syncedAt,
+          },
+          dailySummary: serverSummary
+            ? { ...prev.dailySummary, [date]: serverSummary }
+            : prev.dailySummary,
+          error: null,
+        }));
+
+        return {
+          success: syncRes.rejected.length < syncPayload.records.length,
           newSteps: result.deltaSteps,
           newCalories: result.deltaCalories,
-          duplicate: result.isDuplicate,
+          duplicate: result.isDuplicate && syncRes.unchanged === syncPayload.records.length,
           response: syncRes,
         };
       } catch (err) {
-        console.warn('[ActivityProvider] syncHealth error:', getActivityApiErrorMessage(err));
+        const msg = getActivityApiErrorMessage(err);
+        console.warn('[ActivityProvider] syncHealth error:', msg);
+        setState((prev) => ({ ...prev, error: msg }));
         return {
           success: false,
-          newSteps: result.deltaSteps,
-          newCalories: result.deltaCalories,
-          duplicate: result.isDuplicate,
+          newSteps: 0,
+          newCalories: 0,
+          duplicate: false,
+          error: msg,
         };
       }
     },
-    [state.syncLogs, state.weightLogs]
+    []
   );
 
   const addBodyMetricLog = useCallback(
@@ -845,6 +1280,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       state,
       ready,
       addActivityLog,
+      updateActivityLog,
       deleteActivityLog,
       getActivitiesForDate,
       getTotalCaloriesBurnedForDate,
@@ -860,6 +1296,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       refreshActivities,
       refreshWeightLogs,
       addWeightLog,
+      updateWeightLog,
       deleteWeightLog,
       fetchSummary,
       clearError,
@@ -868,6 +1305,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       state,
       ready,
       addActivityLog,
+      updateActivityLog,
       deleteActivityLog,
       getActivitiesForDate,
       getTotalCaloriesBurnedForDate,
@@ -883,6 +1321,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       refreshActivities,
       refreshWeightLogs,
       addWeightLog,
+      updateWeightLog,
       deleteWeightLog,
       fetchSummary,
       clearError,

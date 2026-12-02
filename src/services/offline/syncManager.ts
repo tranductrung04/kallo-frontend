@@ -70,6 +70,34 @@ export async function pushSyncBatch(
           failedUuids.push(item.clientUuid);
         }
       }
+    } else if (item.type === 'ACTIVITY_LOG') {
+      try {
+        await api.post('/activities', {
+          ...(item.payload as Record<string, unknown>),
+          clientUuid: (item.payload as { clientUuid?: string })?.clientUuid ?? item.clientUuid,
+        });
+        successUuids.push(item.clientUuid);
+      } catch (err) {
+        if (isTerminalConflictOrBadPayload(err)) {
+          successUuids.push(item.clientUuid);
+        } else {
+          failedUuids.push(item.clientUuid);
+        }
+      }
+    } else if (item.type === 'WEIGHT_LOG') {
+      try {
+        await api.post('/weight-logs', {
+          ...(item.payload as Record<string, unknown>),
+          clientUuid: (item.payload as { clientUuid?: string })?.clientUuid ?? item.clientUuid,
+        });
+        successUuids.push(item.clientUuid);
+      } catch (err) {
+        if (isTerminalConflictOrBadPayload(err)) {
+          successUuids.push(item.clientUuid);
+        } else {
+          failedUuids.push(item.clientUuid);
+        }
+      }
     } else {
       otherItems.push(item);
     }

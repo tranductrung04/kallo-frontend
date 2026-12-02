@@ -47,8 +47,9 @@ export function DateTimePickerModal({
 }: DateTimePickerModalProps) {
   const { theme, styles } = useFoodSearchStyles();
   const insets = useSafeAreaInsets();
+  const currentHourStr = String(new Date().getHours()).padStart(2, '0');
   const [tempDate, setTempDate] = useState(initialDate);
-  const [tempHour, setTempHour] = useState(initialHour.slice(0, 2) || '11');
+  const [tempHour, setTempHour] = useState(initialHour.slice(0, 2) || currentHourStr);
   const dateScrollRef = useRef<ScrollView>(null);
   const hourScrollRef = useRef<ScrollView>(null);
 
@@ -69,7 +70,8 @@ export function DateTimePickerModal({
   useEffect(() => {
     if (visible) {
       const curDate = initialDate || todayKey();
-      const curHour = (initialHour || '11:00').slice(0, 2);
+      const fallbackHour = `${String(new Date().getHours()).padStart(2, '0')}:00`;
+      const curHour = (initialHour || fallbackHour).slice(0, 2);
       setTempDate(curDate);
       setTempHour(curHour);
 
