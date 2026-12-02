@@ -1,4 +1,5 @@
-import type { NutritionSummary } from '@/features/nutrition/types';
+import type { AllergicIngredientWarning, MealSlot, NutritionSummary } from '@/features/nutrition/types';
+import type { MealType } from '@/features/nutrition/foodTypes';
 
 export type MessageRole = 'user' | 'assistant' | 'system';
 export type ChatApiRole = 'USER' | 'ASSISTANT' | 'SYSTEM';
@@ -69,3 +70,84 @@ export type AssistantContext = {
   userName?: string;
   weightKg?: number;
 };
+
+export type VoiceRecognitionStatus =
+  | 'idle'
+  | 'requesting_permission'
+  | 'listening'
+  | 'error';
+
+export type VoiceErrorCode =
+  | 'permission_denied'
+  | 'not_available'
+  | 'no_speech'
+  | 'network'
+  | 'audio_capture'
+  | 'unknown';
+
+export type VoiceFoodCandidate = {
+  foodId: string;
+  foodName: string;
+  defaultServingName?: string | null;
+  defaultServingGrams?: number | null;
+  caloriesPer100g?: number | null;
+  proteinPer100g?: number | null;
+  carbsPer100g?: number | null;
+  fatPer100g?: number | null;
+  hasAllergyWarning: boolean;
+  allergicIngredients: AllergicIngredientWarning[];
+};
+
+export type ParsedVoiceFoodItem = {
+  rawPhrase: string;
+  query: string;
+  quantity?: number | null;
+  unit?: string | null;
+  estimatedServingGrams: number;
+  confidence: number;
+  matched: boolean;
+  foodId?: string | null;
+  foodName: string;
+  defaultServingName?: string | null;
+  defaultServingGrams?: number | null;
+  caloriesPer100g?: number | null;
+  proteinPer100g?: number | null;
+  carbsPer100g?: number | null;
+  fatPer100g?: number | null;
+  estimatedCalories?: number | null;
+  estimatedProteinG?: number | null;
+  estimatedCarbsG?: number | null;
+  estimatedFatG?: number | null;
+  hasAllergyWarning: boolean;
+  allergicIngredients: AllergicIngredientWarning[];
+  candidates: VoiceFoodCandidate[];
+};
+
+export type VoiceFoodParseResponse = {
+  transcript: string;
+  inferredMealType?: MealType | null;
+  parserMode: 'LLM' | 'RULE_BASED' | 'DEMO_LOCAL' | string;
+  items: ParsedVoiceFoodItem[];
+};
+
+export type EditableVoiceFoodItem = {
+  localId: string;
+  rawPhrase: string;
+  query: string;
+  selected: boolean;
+  matched: boolean;
+  foodId: string | null;
+  foodName: string;
+  defaultServingName: string | null;
+  defaultServingGrams: number | null;
+  grams: number;
+  caloriesPer100g: number | null;
+  proteinPer100g: number | null;
+  carbsPer100g: number | null;
+  fatPer100g: number | null;
+  hasAllergyWarning: boolean;
+  allergicIngredients: AllergicIngredientWarning[];
+  candidates: VoiceFoodCandidate[];
+};
+
+export type VoiceMealSlot = MealSlot;

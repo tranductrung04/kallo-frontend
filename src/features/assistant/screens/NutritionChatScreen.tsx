@@ -19,9 +19,11 @@ import {
   CutleryIcon,
   MessageCircleIcon,
   MessagesCircleIcon,
+  QuickVoiceIcon,
   RefreshCwIcon,
   SendIcon,
   ShieldSecurityIcon,
+  SquareIcon,
   ThumbsDownIcon,
   ThumbsUpIcon,
   TriangleAlertIcon,
@@ -44,7 +46,12 @@ import {
 import type { ChatApiMessage, ChatMessage, ChatReply, ChatSuggestion } from '../types';
 import { generateAssistantResponse, QUICK_PROMPTS } from '../utils';
 import { useChatAutoScroll } from '../hooks/useChatAutoScroll';
+import {
+  VIETNAMESE_FOOD_CONTEXT_STRINGS,
+  useVoiceRecognition,
+} from '../hooks/useVoiceRecognition';
 import { TypingIndicator } from '../components/TypingIndicator';
+import { VoiceWaveform } from '../components/VoiceWaveform';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'NutritionChat'>;
 
@@ -94,6 +101,38 @@ export function NutritionChatScreen({ route, navigation }: Props) {
   const [isLoading, setIsLoading] = useState(Boolean(conversationId));
   const [error, setError] = useState<string | null>(null);
   const sentInitialPrompt = useRef(false);
+  const voiceBaseInputRef = useRef('');
+
+  const applyVoiceText = useCallback((spoken: string) => {
+    const base = voiceBaseInputRef.current.trim();
+    const combined = base ? `${base} ${spoken}` : spoken;
+    setInputText(combined.slice(0, 2000));
+  }, []);
+
+  const voice = useVoiceRecognition({
+    lang: 'vi-VN',
+    maxDurationMs: 45_000,
+    contextualStrings: VIETNAMESE_FOOD_CONTEXT_STRINGS,
+    onInterimTranscript: applyVoiceText,
+    onFinalTranscript: applyVoiceText,
+  });
+
+  useEffect(() => {
+    if (voice.errorMessage) {
+      setError(voice.errorMessage);
+    }
+  }, [voice.errorMessage]);
+
+  const handleToggleVoiceInput = useCallback(() => {
+    if (isSending) return;
+    if (voice.isListening) {
+      voice.stop();
+      return;
+    }
+    voiceBaseInputRef.current = inputText;
+    setError(null);
+    void voice.start();
+  }, [inputText, isSending, voice]);
   const messageUpdateKey = useMemo(
     () =>
       messages
@@ -446,9 +485,39 @@ export function NutritionChatScreen({ route, navigation }: Props) {
       </View>
 
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}>
+        {voice.isListening ? (
+          <View style={[styles.voiceListeningBar, { backgroundColor: theme.colors.surfaceHigh, borderTopColor: theme.colors.surfaceBorder }]}>
+            <VoiceWaveform active volumeLevel={voice.volumeLevel} color={theme.colors.brandPrimary} barCount={5} height={22} />
+            <AppText variant="caption" color={theme.colors.brandPrimary} style={styles.voiceListeningCopy}>
+              Đang nghe giọng nói của bạn...
+            </AppText>
+            <Pressable onPress={voice.abort} hitSlop={8} accessibilityRole="button" accessibilityLabel="Huỷ ghi âm">
+              <AppText variant="caption" color={theme.colors.textSecondary}>Huỷ</AppText>
+            </Pressable>
+          </View>
+        ) : null}
         <View style={[styles.inputContainer, { backgroundColor: theme.colors.surfaceMid, borderTopColor: theme.colors.surfaceBorder }]}>
           <TextInput style={[styles.input, { color: theme.colors.textPrimary, borderColor: theme.colors.surfaceBorder, backgroundColor: theme.colors.surfaceHigh }]} placeholder="Hỏi Kallo về calo, thực đơn..." placeholderTextColor={theme.colors.textSecondary} value={inputText} onChangeText={setInputText} onSubmitEditing={() => void handleSend()} returnKeyType="send" editable={!isSending} maxLength={2000} accessibilityLabel="Nội dung tin nhắn" />
-          <Pressable onPress={() => void handleSend()} style={[styles.sendButton, { backgroundColor: inputText.trim() && !isSending ? theme.colors.brandPrimary : theme.colors.textDisabled }]} disabled={!inputText.trim() || isSending} accessibilityRole="button" accessibilityLabel="Gửi tin nhắn"><SendIcon size={19} color={theme.colors.onBrand} /></Pressable>
+          <Pressable
+            onPress={handleToggleVoiceInput}
+            style={[
+              styles.micButton,
+              {
+                backgroundColor: voice.isListening ? theme.colors.calorieIn : theme.colors.surfaceHigh,
+                borderColor: voice.isListening ? theme.colors.calorieIn : theme.colors.surfaceBorder,
+              },
+            ]}
+            disabled={isSending || voice.isRequestingPermission}
+            accessibilityRole="button"
+            accessibilityLabel={voice.isListening ? 'Dừng nhập giọng nói' : 'Nhập câu hỏi bằng giọng nói'}
+          >
+            {voice.isListening ? (
+              <SquareIcon size={16} color={theme.colors.onBrand} strokeWidth={2.4} />
+            ) : (
+              <QuickVoiceIcon size={19} color={theme.colors.brandPrimary} />
+            )}
+          </Pressable>
+          <Pressable onPress={() => { if (voice.isListening) voice.stop(); void handleSend(); }} style={[styles.sendButton, { backgroundColor: inputText.trim() && !isSending ? theme.colors.brandPrimary : theme.colors.textDisabled }]} disabled={!inputText.trim() || isSending} accessibilityRole="button" accessibilityLabel="Gửi tin nhắn"><SendIcon size={19} color={theme.colors.onBrand} /></Pressable>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -491,7 +560,10 @@ const styles = StyleSheet.create({
   quickPromptsWrap: { paddingVertical: 8, borderTopWidth: 1 },
   promptsList: { paddingHorizontal: 16, gap: 8 },
   promptChip: { minHeight: 40, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, borderRadius: 20, borderWidth: 1, gap: 6 },
+  voiceListeningBar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, paddingVertical: 8, gap: 10, borderTopWidth: 1 },
+  voiceListeningCopy: { flex: 1 },
   inputContainer: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, gap: 8, borderTopWidth: 1 },
   input: { flex: 1, minHeight: 44, maxHeight: 100, borderRadius: 22, borderWidth: 1, paddingHorizontal: 14, paddingVertical: 10, fontSize: 15 },
+  micButton: { width: 44, height: 44, borderRadius: 22, borderWidth: 1, alignItems: 'center', justifyContent: 'center' },
   sendButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
 });

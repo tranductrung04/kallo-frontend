@@ -11,7 +11,8 @@ export type LogSource =
   | 'BARCODE'
   | 'CUSTOM'
   | 'MEAL_PLAN'
-  | 'COPY';
+  | 'COPY'
+  | 'VOICE';
 
 // =========================================================================
 // REQUEST SCHEMAS (nutri.yaml)
@@ -222,7 +223,7 @@ export function fromApiMealType(mealType: MealType): MealSlot {
 }
 
 export function toApiLogSource(source?: FoodLogSource): LogSource {
-  if (!source || source === 'VOICE') return 'CUSTOM';
+  if (!source) return 'SEARCH';
   return source;
 }
 

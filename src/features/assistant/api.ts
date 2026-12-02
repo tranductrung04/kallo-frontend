@@ -1,13 +1,16 @@
 import axios from 'axios';
 import { api } from '@/services/api/client';
+import type { MealType } from '@/features/nutrition/foodTypes';
 import type {
   ChatApiMessage,
   ChatReply,
   ChatSuggestion,
   Conversation,
+  VoiceFoodParseResponse,
 } from './types';
 
 export const CHAT_TIMEOUT_MS = 60_000;
+export const VOICE_PARSE_TIMEOUT_MS = 20_000;
 
 export type SendChatMessageInput = {
   conversationId?: string | null;
@@ -109,4 +112,42 @@ export function isRetryableChatError(error: unknown): boolean {
   if (!axios.isAxiosError(error)) return false;
   const status = error.response?.status;
   return !status || status === 409 || status === 429 || status === 502 || status === 503 || status === 504;
+}
+
+export type ParseVoiceFoodPayload = {
+  transcript: string;
+  defaultMealType?: MealType | null;
+};
+
+export function parseVoiceFoodApi(payload: ParseVoiceFoodPayload): Promise<VoiceFoodParseResponse> {
+  return api
+    .post<ApiEnvelope<VoiceFoodParseResponse>>('/food-logs/parse-voice', payload, {
+      timeout: VOICE_PARSE_TIMEOUT_MS,
+    })
+    .then(unwrap);
+}
+
+export function getVoiceParseErrorMessage(error: unknown): string {
+  if (!axios.isAxiosError(error)) {
+    return 'Không phân tích được câu vừa nói. Bạn thử lại hoặc sửa nội dung nhé.';
+  }
+  if (!error.response) {
+    return 'Không kết nối được máy chủ. Kiểm tra mạng rồi bấm "Phân tích lại" nhé.';
+  }
+  switch (error.response.status) {
+    case 400:
+    case 422:
+      return 'Câu nói hơi ngắn hoặc quá dài (tối đa 500 ký tự). Bạn kiểm tra lại nhé.';
+    case 429:
+      return 'Bạn phân tích giọng nói hơi nhanh, chờ vài giây rồi thử lại nhé.';
+    case 502:
+    case 503:
+    case 504:
+      return 'Dịch vụ phân tích đang bận. Bạn thử bấm "Phân tích lại" nhé.';
+    default:
+      return (
+        (error.response.data as { error?: { message?: string } })?.error?.message ??
+        'Không thể phân tích món ăn lúc này. Bạn thử lại nhé.'
+      );
+  }
 }
