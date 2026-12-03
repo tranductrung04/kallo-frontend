@@ -15,6 +15,8 @@ const imageFiles = {
   placeholder169: require('./common/placeholder_16_9.webp'),
   placeholder43: require('./common/placeholder_4_3.webp'),
   placeholder34: require('./common/placeholder_3_4.webp'),
+  imagePlaceholderLight: require('./common/image_placeholder_light.webp'),
+  imagePlaceholderDark: require('./common/image_placeholder_dark.webp'),
   homeHeader: require('./nutrition/home_header_bg.webp'),
   trackerRectangle: require('./activity/tracker_rectangle.webp'),
   trackerLogo: require('./activity/tracker_logo.webp'),

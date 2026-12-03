@@ -1,5 +1,7 @@
 export { AppText } from './AppText';
 export type { AppTextProps } from './AppText';
+export { AppImage } from './AppImage';
+export type { AppImageProps } from './AppImage';
 export { AppButton } from './AppButton';
 export type { AppButtonProps, ButtonVariant } from './AppButton';
 export { AppInput } from './AppInput';
