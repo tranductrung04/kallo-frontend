@@ -50,12 +50,21 @@ export type RootStackParamList = {
   MealScanResult: { imageUri: string; date: string; meal: MealSlot };
   BarcodeScanner: { date: string; meal: MealSlot };
   ActivityTracker: { date?: string } | undefined;
-  RunningWorkout: { date?: string; activityName?: string } | undefined;
-  CyclingWorkout: { date?: string; activityName?: string } | undefined;
-  BadmintonWorkout: { date?: string; activityName?: string } | undefined;
-  PickleballWorkout: { date?: string; activityName?: string } | undefined;
-  YogaWorkout: { date?: string; activityName?: string } | undefined;
-  ActivityWorkout: { activityId: string; activityName: string; met?: number; date?: string };
+  RunningWorkout: { date?: string; activityName?: string; activityCode?: string; imageUrl?: string | null } | undefined;
+  CyclingWorkout: { date?: string; activityName?: string; activityCode?: string; imageUrl?: string | null } | undefined;
+  BadmintonWorkout: { date?: string; activityName?: string; activityCode?: string; imageUrl?: string | null } | undefined;
+  PickleballWorkout: { date?: string; activityName?: string; activityCode?: string; imageUrl?: string | null } | undefined;
+  YogaWorkout: { date?: string; activityName?: string; activityCode?: string; imageUrl?: string | null } | undefined;
+  ActivityWorkout: {
+    activityId: string;
+    activityCode?: string;
+    activityName: string;
+    met?: number;
+    metLight?: number | null;
+    metVigorous?: number | null;
+    imageUrl?: string | null;
+    date?: string;
+  };
   AddActivity: { date?: string } | undefined;
   HealthSync: undefined;
   StepDetail: { openConnectModal?: boolean } | undefined;

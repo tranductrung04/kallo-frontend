@@ -1,7 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Image,
-  ImageSourcePropType,
   Keyboard,
   StatusBar,
   StyleSheet,
@@ -17,12 +15,15 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
 import { useAlert } from '@/components/common';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
-import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
-import { IntensityPickerModal } from '../components';
+import {
+  findBackendActivityType,
+  mapBackendCodeToActivityType,
+  normalizeToBackendCode,
+} from '../catalog';
+import { ActivityImage, IntensityPickerModal } from '../components';
 import { calculateCaloriesBurned } from '../utils';
-import { getSportImageSource } from '../sportImages';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
 
@@ -46,10 +47,30 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
   const { state: nutritionState } = useNutrition();
 
 
-  const { activityId, activityName, met: initialMet, date } = route.params;
+  const {
+    activityId,
+    activityCode,
+    activityName,
+    met: initialMet,
+    metLight: paramMetLight,
+    metVigorous: paramMetVigorous,
+    imageUrl: paramImageUrl,
+    date,
+  } = route.params;
   const selectedDate = date || nutritionState.selectedDate || todayKey();
-  const activityTitle = activityName || 'Hoạt động';
-  const baseMet = initialMet || 6.0;
+  const matchedBackendType = useMemo(
+    () => findBackendActivityType(activityState.activityTypes, activityCode ?? activityId),
+    [activityState.activityTypes, activityCode, activityId]
+  );
+  const resolvedBackendCode =
+    matchedBackendType?.code ?? normalizeToBackendCode(activityCode ?? activityId);
+  const resolvedImageUrl = paramImageUrl ?? matchedBackendType?.imageUrl ?? null;
+  const activityTitle = activityName || matchedBackendType?.nameVi || 'Hoạt động';
+  const baseMet = initialMet || matchedBackendType?.metModerate || 6.0;
+  const lightMet =
+    (paramMetLight ?? matchedBackendType?.metLight) || Math.round(baseMet * 0.85 * 10) / 10;
+  const vigorousMet =
+    (paramMetVigorous ?? matchedBackendType?.metVigorous) || Math.round(baseMet * 1.25 * 10) / 10;
 
   // User weight fallback
   const userWeight =
@@ -79,15 +100,15 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
       {
         key: 'moderate',
         label: `${shortName} (Vừa phải)`,
-        met: Math.round(baseMet * 0.85 * 10) / 10,
+        met: lightMet,
       },
       {
         key: 'intense',
         label: `${shortName} (Cường độ cao)`,
-        met: Math.round(baseMet * 1.25 * 10) / 10,
+        met: vigorousMet,
       },
     ];
-  }, [shortName, baseMet]);
+  }, [shortName, baseMet, lightMet, vigorousMet]);
 
   const [selectedIntensity, setSelectedIntensity] = useState<IntensityOption>(intensityOptions[0]);
   const [levelModalVisible, setLevelModalVisible] = useState(false);
@@ -181,7 +202,8 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
 
     addActivityLog({
       date: selectedDate,
-      type: 'other',
+      type: mapBackendCodeToActivityType(resolvedBackendCode),
+      backendCode: resolvedBackendCode || undefined,
       name: activityTitle,
       durationMinutes: finalDur,
       caloriesBurned: finalCal,
@@ -195,7 +217,6 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
   // Image dimensions matching screenshots
   const heroWidth = Math.min(screenWidth * 0.74, 280);
   const heroHeight = Math.round(heroWidth * (9 / 16));
-  const heroImageSource = getSportImageSource(activityId, activityTitle);
 
   return (
     <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
@@ -242,8 +263,11 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
 
         {/* ── Hero Sport Image ─────────────────────────────── */}
         <View style={styles.heroWrapper}>
-          <Image
-            source={heroImageSource}
+          <ActivityImage
+            imageUrl={resolvedImageUrl}
+            fallbackId={activityId}
+            fallbackName={activityTitle}
+            fallbackCategory={matchedBackendType?.category}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
             accessibilityLabel={activityTitle}

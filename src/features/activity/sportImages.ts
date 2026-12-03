@@ -1,5 +1,7 @@
 import type { ImageSourcePropType } from 'react-native';
 import { images } from '@/assets/images';
+import { API_BASE_URL } from '@/services/api/client';
+import { resolveMediaImageUri } from '@/services/api/apiUtils';
 
 /**
  * Mapping of all 80 activities defined in EXTENDED_ACTIVITIES to corresponding
@@ -107,12 +109,81 @@ export const SPORT_IMAGES_MAP: Record<string, ImageSourcePropType> = {
   y_yoga: images.yogaPractice,
 };
 
+const CATEGORY_FALLBACK_IMAGES: Record<string, ImageSourcePropType> = {
+  WALKING: require('@/assets/images/activity/sports/d_walking.jpg'),
+  RUNNING: images.runningTrack,
+  CYCLING: images.cyclingTrack,
+  SWIMMING: require('@/assets/images/activity/sports/b_swimming.jpg'),
+  MIND_BODY: images.yogaPractice,
+  SPORT: images.badmintonCourt,
+  GYM: require('@/assets/images/activity/sports/t_weight_training.jpg'),
+  CARDIO: require('@/assets/images/activity/sports/w_workout.jpg'),
+  OTHER: require('@/assets/images/activity/sports/w_workout.jpg'),
+};
+
+const BACKEND_CODE_TO_SPORT_KEY: Record<string, string> = {
+  WALK_BRISK: 'd_walking',
+  WALKING: 'd_walking',
+  RUN_8KMH: 'c_running',
+  RUNNING: 'c_running',
+  RUNNING_FAST: 'c_running',
+  JOGGING: 'c_jogging',
+  CYCLING_MODERATE: 'd_cycling',
+  CYCLING: 'd_cycling',
+  SWIM_GENERAL: 'b_swimming',
+  SWIMMING: 'b_swimming',
+  WEIGHT_TRAINING: 't_weight_training',
+  GYM: 't_weight_training',
+  YOGA_HATHA: 'y_yoga',
+  YOGA: 'y_yoga',
+  BADMINTON: 'c_badminton',
+  PICKLEBALL: 'p_pickleball',
+  SOCCER: 'b_soccer',
+  FOOTBALL: 'b_soccer',
+  HIKING: 'd_hiking',
+  JUMP_ROPE: 'n_jump_rope',
+  TABLE_TENNIS: 'b_table_tennis',
+  BASKETBALL: 'b_basketball',
+  GENERAL_WORKOUT: 'w_workout',
+  OTHER: 'w_workout',
+  HIIT: 'h_hiits',
+  AUSTRALIAN_FOOTBALL: 'b_australian_football',
+  TRACK_AND_FIELD: 'd_track_and_field',
+};
+
 /**
- * Returns the best matching ImageSourcePropType for a given activity ID or name.
+ * Chuẩn hóa URL ảnh loại hoạt động từ backend (MinIO/CDN/relative path) cho cả Web và Mobile.
  */
-export function getSportImageSource(activityId?: string, activityName?: string): ImageSourcePropType {
+export function resolveActivityImageUri(uri?: string | null): string | null {
+  return resolveMediaImageUri(uri, API_BASE_URL);
+}
+
+/**
+ * Returns the best matching ImageSourcePropType for a given activity ID, backend code, name, or category.
+ */
+export function getSportImageSource(
+  activityId?: string,
+  activityName?: string,
+  category?: string
+): ImageSourcePropType {
   if (activityId && SPORT_IMAGES_MAP[activityId]) {
     return SPORT_IMAGES_MAP[activityId];
+  }
+
+  const rawUpper = (activityId || '').trim().toUpperCase();
+  const mappedKey = BACKEND_CODE_TO_SPORT_KEY[rawUpper];
+  if (mappedKey && SPORT_IMAGES_MAP[mappedKey]) {
+    return SPORT_IMAGES_MAP[mappedKey];
+  }
+
+  if (rawUpper) {
+    const strippedUpper = rawUpper.replace(/^[A-Z]_/, '');
+    const strippedMatch = Object.keys(SPORT_IMAGES_MAP).find(
+      (key) => key.replace(/^[a-z]_/i, '').toUpperCase() === strippedUpper
+    );
+    if (strippedMatch) {
+      return SPORT_IMAGES_MAP[strippedMatch];
+    }
   }
 
   const nameLower = (activityName || '').toLowerCase();
@@ -139,9 +210,13 @@ export function getSportImageSource(activityId?: string, activityName?: string):
     nameLower.includes('running') ||
     nameLower.includes('điền kinh') ||
     idLower.includes('running') ||
+    idLower.includes('run_') ||
     idLower.includes('track')
   ) {
     return images.runningTrack;
+  }
+  if (nameLower.includes('đi bộ') || idLower.includes('walk')) {
+    return SPORT_IMAGES_MAP.d_walking;
   }
   if (nameLower.includes('bóng chày') || idLower.includes('baseball') || idLower.includes('softball')) {
     return require('@/assets/images/activity/sports/b_baseball.jpg');
@@ -152,7 +227,7 @@ export function getSportImageSource(activityId?: string, activityName?: string):
   if (nameLower.includes('bóng rổ') || idLower.includes('basketball')) {
     return require('@/assets/images/activity/sports/b_basketball.jpg');
   }
-  if (nameLower.includes('bơi') || idLower.includes('swimming') || idLower.includes('water')) {
+  if (nameLower.includes('bơi') || idLower.includes('swim') || idLower.includes('water')) {
     return require('@/assets/images/activity/sports/b_swimming.jpg');
   }
   if (nameLower.includes('quần vợt') || nameLower.includes('tennis') || idLower.includes('tennis')) {
@@ -168,5 +243,10 @@ export function getSportImageSource(activityId?: string, activityName?: string):
     return require('@/assets/images/activity/sports/c_weight_lifting.jpg');
   }
 
-  return images.australianFootball;
+  if (category) {
+    const catFallback = CATEGORY_FALLBACK_IMAGES[category.trim().toUpperCase()];
+    if (catFallback) return catFallback;
+  }
+
+  return SPORT_IMAGES_MAP.w_workout;
 }

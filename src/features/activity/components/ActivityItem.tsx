@@ -1,10 +1,12 @@
-import React from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { AppCard, AppText } from '@/components/common';
 import { CloseXIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
+import { useActivity } from '../ActivityProvider';
+import { findBackendActivityType } from '../catalog';
+import { resolveActivityImageUri } from '../sportImages';
 import { ActivityTypeIcon } from './ActivityTypeIcon';
-import { findActivityMeta } from '../catalog';
 import type { ActivityLog } from '../types';
 
 export function ActivityItem({
@@ -15,13 +17,35 @@ export function ActivityItem({
   onDelete?: (id: string) => void;
 }) {
   const theme = useTheme();
-  const meta = findActivityMeta(log.type);
+  const { state: activityState } = useActivity();
+  const matchedType = findBackendActivityType(
+    activityState.activityTypes,
+    log.backendCode ?? log.type
+  );
+  const remoteImageUri = resolveActivityImageUri(matchedType?.imageUrl);
+  const [imageFailed, setImageFailed] = useState(false);
+
+  useEffect(() => {
+    setImageFailed(false);
+  }, [remoteImageUri]);
+
+  const showRemoteImage = Boolean(remoteImageUri) && !imageFailed;
 
   return (
     <AppCard style={styles.card}>
       <View style={styles.row}>
         <View style={[styles.iconBox, { backgroundColor: theme.colors.primarySurface }]}>
-          <ActivityTypeIcon type={log.type} size={22} color={theme.colors.brandPrimary} />
+          {showRemoteImage ? (
+            <Image
+              source={{ uri: remoteImageUri! }}
+              style={styles.iconImage}
+              resizeMode="cover"
+              onError={() => setImageFailed(true)}
+              accessibilityLabel={log.name}
+            />
+          ) : (
+            <ActivityTypeIcon type={log.type} size={22} color={theme.colors.brandPrimary} />
+          )}
         </View>
 
         <View style={styles.details}>
@@ -78,8 +102,13 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  iconImage: {
+    width: '100%',
+    height: '100%',
   },
   details: {
     flex: 1,

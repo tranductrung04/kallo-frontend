@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Image,
   Keyboard,
   StatusBar,
   StyleSheet,
@@ -15,9 +14,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
 import { ChevronLeftIcon } from '@/components/icons';
-import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
+import { findBackendActivityType } from '../catalog';
+import { ActivityImage } from '../components';
 import { calculateCaloriesBurned } from '../utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
@@ -34,7 +34,15 @@ export function CyclingWorkoutScreen({ navigation, route }: Props) {
   const { state: nutritionState } = useNutrition();
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
-  const activityTitle = route.params?.activityName || 'Đạp xe (Cycling)';
+  const activityCode = route.params?.activityCode ?? 'CYCLING_MODERATE';
+  const matchedBackendType = useMemo(
+    () => findBackendActivityType(activityState.activityTypes, activityCode),
+    [activityState.activityTypes, activityCode]
+  );
+  const resolvedImageUrl = route.params?.imageUrl ?? matchedBackendType?.imageUrl ?? null;
+  const activityTitle =
+    route.params?.activityName || matchedBackendType?.nameVi || 'Đạp xe (Cycling)';
+  const cyclingMet = matchedBackendType?.metModerate || 7.0;
 
   // User weight fallback
   const userWeight =
@@ -61,8 +69,7 @@ export function CyclingWorkoutScreen({ navigation, route }: Props) {
     const durNum = parseInt(newDurStr, 10) || 0;
 
     if (durNum > 0) {
-      // MET for moderate cycling is 7.0
-      const burned = calculateCaloriesBurned(7.0, userWeight, durNum);
+      const burned = calculateCaloriesBurned(cyclingMet, userWeight, durNum);
       setCalories(burned > 0 ? String(burned) : '');
     } else if (distNum > 0) {
       // Approximate cycling calorie formula: ~0.45 kcal / kg / km
@@ -130,12 +137,13 @@ export function CyclingWorkoutScreen({ navigation, route }: Props) {
       calNum > 0
         ? calNum
         : durNum > 0
-        ? calculateCaloriesBurned(7.0, userWeight, finalDur)
+        ? calculateCaloriesBurned(cyclingMet, userWeight, finalDur)
         : Math.round((distNum || 0) * userWeight * 0.45);
 
     addActivityLog({
       date: selectedDate,
       type: 'cycling',
+      backendCode: matchedBackendType?.code ?? activityCode,
       name: activityTitle,
       durationMinutes: finalDur,
       distanceKm: finalDist,
@@ -195,11 +203,14 @@ export function CyclingWorkoutScreen({ navigation, route }: Props) {
 
         {/* ── Hero Cyclist Image ────────────────────────────── */}
         <View style={styles.heroWrapper}>
-          <Image
-            source={images.cyclingTrack}
+          <ActivityImage
+            imageUrl={resolvedImageUrl}
+            fallbackId="d_cycling"
+            fallbackName={activityTitle}
+            fallbackCategory={matchedBackendType?.category ?? 'CYCLING'}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
-            accessibilityLabel="Đạp xe"
+            accessibilityLabel={activityTitle}
           />
         </View>
 

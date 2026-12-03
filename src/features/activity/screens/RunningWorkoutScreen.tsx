@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Image,
   Keyboard,
   Platform,
   StatusBar,
@@ -16,9 +15,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
 import { ChevronLeftIcon } from '@/components/icons';
-import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
+import { findBackendActivityType } from '../catalog';
+import { ActivityImage } from '../components';
 import { calculateCaloriesBurned } from '../utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
@@ -35,7 +35,15 @@ export function RunningWorkoutScreen({ navigation, route }: Props) {
   const { state: nutritionState } = useNutrition();
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
-  const activityTitle = route.params?.activityName || 'Chạy nhanh (Running)';
+  const activityCode = route.params?.activityCode ?? 'RUN_8KMH';
+  const matchedBackendType = useMemo(
+    () => findBackendActivityType(activityState.activityTypes, activityCode),
+    [activityState.activityTypes, activityCode]
+  );
+  const resolvedImageUrl = route.params?.imageUrl ?? matchedBackendType?.imageUrl ?? null;
+  const activityTitle =
+    route.params?.activityName || matchedBackendType?.nameVi || 'Chạy nhanh (Running)';
+  const runningMet = matchedBackendType?.metModerate || 8.3;
 
   // User weight fallback
   const userWeight =
@@ -62,8 +70,7 @@ export function RunningWorkoutScreen({ navigation, route }: Props) {
     const durNum = parseInt(newDurStr, 10) || 0;
 
     if (durNum > 0) {
-      // MET for running is 8.3
-      const burned = calculateCaloriesBurned(8.3, userWeight, durNum);
+      const burned = calculateCaloriesBurned(runningMet, userWeight, durNum);
       setCalories(burned > 0 ? String(burned) : '');
     } else if (distNum > 0) {
       // Approximate calories based on distance: ~1.036 kcal / kg / km
@@ -132,12 +139,13 @@ export function RunningWorkoutScreen({ navigation, route }: Props) {
       calNum > 0
         ? calNum
         : durNum > 0
-        ? calculateCaloriesBurned(8.3, userWeight, finalDur)
+        ? calculateCaloriesBurned(runningMet, userWeight, finalDur)
         : Math.round((distNum || 0) * userWeight * 1.036);
 
     addActivityLog({
       date: selectedDate,
       type: 'running',
+      backendCode: matchedBackendType?.code ?? activityCode,
       name: activityTitle,
       durationMinutes: finalDur,
       distanceKm: finalDist,
@@ -197,11 +205,14 @@ export function RunningWorkoutScreen({ navigation, route }: Props) {
 
         {/* ── Hero Runner Image ─────────────────────────────── */}
         <View style={styles.heroWrapper}>
-          <Image
-            source={images.runningTrack}
+          <ActivityImage
+            imageUrl={resolvedImageUrl}
+            fallbackId="c_running"
+            fallbackName={activityTitle}
+            fallbackCategory={matchedBackendType?.category ?? 'RUNNING'}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
-            accessibilityLabel="Chạy bộ"
+            accessibilityLabel={activityTitle}
           />
         </View>
 

@@ -1,3 +1,4 @@
+export * from './ActivityImage';
 export * from './ActivityItem';
 export * from './StepCounterCard';
 export * from './CreateCustomActivityModal';

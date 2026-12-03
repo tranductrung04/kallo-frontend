@@ -1,19 +1,22 @@
 import React from 'react';
-import { Image, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { ChevronRightIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
+import type { ResolvedActivityCatalogItem } from '../catalog';
 import type { ActivityItemMeta } from '../extendedActivities';
-import { getSportImageSource } from '../sportImages';
+import { ActivityImage } from './ActivityImage';
 
-export type ActivityRowItemProps = {
-  item: ActivityItemMeta;
-  onPress: (item: ActivityItemMeta) => void;
+export type ActivityRowItemData = ActivityItemMeta &
+  Partial<Pick<ResolvedActivityCatalogItem, 'code' | 'fallbackId' | 'category' | 'imageUrl'>>;
+
+export type ActivityRowItemProps<T extends ActivityRowItemData = ActivityRowItemData> = {
+  item: T;
+  onPress: (item: T) => void;
 };
 
-export const ActivityRowItem = React.memo(function ActivityRowItem({
-  item,
-  onPress,
-}: ActivityRowItemProps) {
+export const ActivityRowItem = React.memo(function ActivityRowItem<
+  T extends ActivityRowItemData = ActivityRowItemData,
+>({ item, onPress }: ActivityRowItemProps<T>) {
   const { colors: c } = useTheme();
 
   return (
@@ -25,10 +28,14 @@ export const ActivityRowItem = React.memo(function ActivityRowItem({
       accessibilityLabel={item.name}
     >
       <View style={styles.leftRow}>
-        <Image
-          source={getSportImageSource(item.id, item.name)}
+        <ActivityImage
+          imageUrl={item.imageUrl}
+          fallbackId={item.fallbackId ?? item.id}
+          fallbackName={item.name}
+          fallbackCategory={item.category}
           style={[styles.activityThumb, { backgroundColor: c.surfaceMid }]}
           resizeMode="cover"
+          accessibilityLabel={item.name}
         />
         <Text style={[styles.activityNameText, { color: c.textPrimary }]} numberOfLines={1}>
           {item.name}
@@ -37,7 +44,9 @@ export const ActivityRowItem = React.memo(function ActivityRowItem({
       <ChevronRightIcon size={18} color={c.textSecondary} />
     </TouchableOpacity>
   );
-});
+}) as <T extends ActivityRowItemData = ActivityRowItemData>(
+  props: ActivityRowItemProps<T>
+) => React.ReactElement;
 
 const styles = StyleSheet.create({
   activityRowItem: {

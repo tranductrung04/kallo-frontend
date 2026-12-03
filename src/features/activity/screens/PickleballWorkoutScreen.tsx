@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Image,
   Keyboard,
   StatusBar,
   StyleSheet,
@@ -15,10 +14,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
-import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
-import { IntensityPickerModal } from '../components';
+import { findBackendActivityType } from '../catalog';
+import { ActivityImage, IntensityPickerModal } from '../components';
 import { calculateCaloriesBurned } from '../utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
@@ -55,7 +54,14 @@ export function PickleballWorkoutScreen({ navigation, route }: Props) {
   const { state: nutritionState } = useNutrition();
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
-  const activityTitle = route.params?.activityName || 'Pickleball';
+  const activityCode = route.params?.activityCode ?? 'PICKLEBALL';
+  const matchedBackendType = useMemo(
+    () => findBackendActivityType(activityState.activityTypes, activityCode),
+    [activityState.activityTypes, activityCode]
+  );
+  const resolvedImageUrl = route.params?.imageUrl ?? matchedBackendType?.imageUrl ?? null;
+  const activityTitle =
+    route.params?.activityName || matchedBackendType?.nameVi || 'Pickleball';
 
   // User weight fallback
   const userWeight =
@@ -134,6 +140,7 @@ export function PickleballWorkoutScreen({ navigation, route }: Props) {
     addActivityLog({
       date: selectedDate,
       type: 'pickleball',
+      backendCode: matchedBackendType?.code ?? activityCode,
       name: activityTitle,
       durationMinutes: finalDur,
       caloriesBurned: finalCal,
@@ -193,11 +200,14 @@ export function PickleballWorkoutScreen({ navigation, route }: Props) {
 
         {/* ── Hero Pickleball Image ─────────────────────────── */}
         <View style={styles.heroWrapper}>
-          <Image
-            source={images.pickleballCourt}
+          <ActivityImage
+            imageUrl={resolvedImageUrl}
+            fallbackId="p_pickleball"
+            fallbackName={activityTitle}
+            fallbackCategory={matchedBackendType?.category ?? 'SPORT'}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
-            accessibilityLabel="Pickleball"
+            accessibilityLabel={activityTitle}
           />
         </View>
 

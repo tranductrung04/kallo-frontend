@@ -1,4 +1,4 @@
-import React, { useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   SectionList,
   StatusBar,
@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { useFocusEffect } from '@react-navigation/native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
@@ -15,6 +16,10 @@ import { useAlert } from '@/components/common';
 import { ChevronLeftIcon, PlusIcon, SearchIcon } from '@/components/icons';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
+import {
+  buildActivitySelectionList,
+  type ResolvedActivityCatalogItem,
+} from '../catalog';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
 import {
@@ -33,6 +38,11 @@ import {
 // Re-export for external backwards compatibility
 export { EXTENDED_ACTIVITIES, ActivityItemMeta, ActivitySection };
 
+type ResolvedActivitySection = {
+  letter: string;
+  data: ResolvedActivityCatalogItem[];
+};
+
 type Props = NativeStackScreenProps<RootStackParamList, 'AddActivity'>;
 
 export function AddActivityScreen({ navigation, route }: Props) {
@@ -42,8 +52,14 @@ export function AddActivityScreen({ navigation, route }: Props) {
 
   const insets = useSafeAreaInsets();
   const { showAlert } = useAlert();
-  const { state: activityState, addActivityLog } = useActivity();
+  const { state: activityState, addActivityLog, refreshActivityTypes } = useActivity();
   const { state: nutritionState } = useNutrition();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshActivityTypes({ bypassCache: true });
+    }, [refreshActivityTypes])
+  );
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
 
@@ -59,18 +75,23 @@ export function AddActivityScreen({ navigation, route }: Props) {
   const [selectedLetter, setSelectedLetter] = useState('B');
   const [customModalVisible, setCustomModalVisible] = useState(false);
 
-  const sectionListRef = useRef<SectionList<ActivityItemMeta, ActivitySection>>(null);
+  const sectionListRef = useRef<SectionList<ResolvedActivityCatalogItem, ResolvedActivitySection>>(null);
+
+  const catalogActivities = useMemo(
+    () => buildActivitySelectionList(activityState.activityTypes),
+    [activityState.activityTypes]
+  );
 
   // Filter activities
   const filteredActivities = useMemo(() => {
-    if (!searchQuery.trim()) return EXTENDED_ACTIVITIES;
+    if (!searchQuery.trim()) return catalogActivities;
     const q = searchQuery.toLowerCase().trim();
-    return EXTENDED_ACTIVITIES.filter((item) => item.name.toLowerCase().includes(q));
-  }, [searchQuery]);
+    return catalogActivities.filter((item) => item.searchText.includes(q));
+  }, [catalogActivities, searchQuery]);
 
   // Group by letter
   const groupedActivities = useMemo(() => {
-    const groups: Record<string, ActivityItemMeta[]> = {};
+    const groups: Record<string, ResolvedActivityCatalogItem[]> = {};
     filteredActivities.forEach((item) => {
       if (!groups[item.letter]) {
         groups[item.letter] = [];
@@ -90,12 +111,18 @@ export function AddActivityScreen({ navigation, route }: Props) {
     return map;
   }, [groupedActivities]);
 
-  const sections = useMemo<ActivitySection[]>(() => {
+  const sections = useMemo<ResolvedActivitySection[]>(() => {
     return availableLetters.map((letter) => ({
       letter,
       data: groupedActivities[letter] || [],
     }));
   }, [availableLetters, groupedActivities]);
+
+  useEffect(() => {
+    if (availableLetters.length > 0 && !availableLetters.includes(selectedLetter)) {
+      setSelectedLetter(availableLetters[0]);
+    }
+  }, [availableLetters, selectedLetter]);
 
   const onViewableItemsChanged = useRef(({ viewableItems }: { viewableItems: any[] }) => {
     if (viewableItems && viewableItems.length > 0) {
@@ -131,33 +158,62 @@ export function AddActivityScreen({ navigation, route }: Props) {
   const hasRecordedWeight =
     (activityState?.weightLogs?.length ?? 0) > 0 || (nutritionState?.weightLogs?.length ?? 0) > 0;
 
-  const handleItemPress = (item: ActivityItemMeta) => {
+  const handleItemPress = (item: ResolvedActivityCatalogItem) => {
     const proceed = () => {
-      if (item.id === 'c_badminton') {
-        navigation.navigate('BadmintonWorkout', { date: selectedDate, activityName: item.name });
+      if (item.code === 'BADMINTON' || item.legacyId === 'c_badminton') {
+        navigation.navigate('BadmintonWorkout', {
+          date: selectedDate,
+          activityName: item.name,
+          activityCode: item.code,
+          imageUrl: item.imageUrl,
+        });
         return;
       }
-      if (item.id === 'y_yoga') {
-        navigation.navigate('YogaWorkout', { date: selectedDate, activityName: item.name });
+      if (item.code === 'YOGA_HATHA' || item.legacyId === 'y_yoga') {
+        navigation.navigate('YogaWorkout', {
+          date: selectedDate,
+          activityName: item.name,
+          activityCode: item.code,
+          imageUrl: item.imageUrl,
+        });
         return;
       }
-      if (item.id === 'p_pickleball') {
-        navigation.navigate('PickleballWorkout', { date: selectedDate, activityName: item.name });
+      if (item.code === 'PICKLEBALL' || item.legacyId === 'p_pickleball') {
+        navigation.navigate('PickleballWorkout', {
+          date: selectedDate,
+          activityName: item.name,
+          activityCode: item.code,
+          imageUrl: item.imageUrl,
+        });
         return;
       }
-      if (item.id === 'c_running') {
-        navigation.navigate('RunningWorkout', { date: selectedDate, activityName: item.name });
+      if (item.code === 'RUN_8KMH' || item.code === 'RUNNING_FAST' || item.legacyId === 'c_running') {
+        navigation.navigate('RunningWorkout', {
+          date: selectedDate,
+          activityName: item.name,
+          activityCode: item.code,
+          imageUrl: item.imageUrl,
+        });
         return;
       }
-      if (item.id === 'd_cycling') {
-        navigation.navigate('CyclingWorkout', { date: selectedDate, activityName: item.name });
+      if (item.code === 'CYCLING_MODERATE' || item.legacyId === 'd_cycling') {
+        navigation.navigate('CyclingWorkout', {
+          date: selectedDate,
+          activityName: item.name,
+          activityCode: item.code,
+          imageUrl: item.imageUrl,
+        });
         return;
       }
 
       navigation.navigate('ActivityWorkout', {
-        activityId: item.id,
+        activityId: item.fallbackId,
+        activityCode: item.code,
         activityName: item.name,
         met: item.met,
+        metLight: item.metLight,
+        metVigorous: item.metVigorous,
+        imageUrl: item.imageUrl,
         date: selectedDate,
       });
     };
@@ -277,7 +333,7 @@ export function AddActivityScreen({ navigation, route }: Props) {
 
       {/* ── Scrollable Activities List & Alphabet Index ────── */}
       <View style={styles.contentRow}>
-        <SectionList<ActivityItemMeta, ActivitySection>
+        <SectionList<ResolvedActivityCatalogItem, ResolvedActivitySection>
           ref={sectionListRef}
           sections={sections}
           keyExtractor={(item) => item.id}
