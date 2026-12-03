@@ -229,6 +229,7 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
             fallbackCategory={matchedBackendType?.category ?? 'MIND_BODY'}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
+            priority="high"
             accessibilityLabel={activityTitle}
           />
         </View>

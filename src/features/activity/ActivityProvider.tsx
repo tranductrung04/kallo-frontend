@@ -11,6 +11,7 @@ import { toast } from '@/components/common';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { findActivityMeta, mapActivityTypeToBackendCode, mapBackendCodeToActivityType } from './catalog';
 import { readNativeHealthData, requestNativeHealthPermission } from './healthNative';
+import { prefetchActivityTypesImages } from './sportImages';
 import {
   aggregateDailyActivity,
   calculateCaloriesBurned,
@@ -231,6 +232,10 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         getActivitySummary({ date: todayKey() }),
       ]);
 
+      if (typesRes.status === 'fulfilled' && Array.isArray(typesRes.value)) {
+        prefetchActivityTypesImages(typesRes.value);
+      }
+
       setState((prev) => {
         const resolvedTypes = typesRes.status === 'fulfilled' ? typesRes.value : prev.activityTypes;
 
@@ -340,6 +345,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       try {
         const types = await getActivityTypes(options);
         if (Array.isArray(types)) {
+          prefetchActivityTypesImages(types);
           setState((prev) => ({
             ...prev,
             activityTypes: types,

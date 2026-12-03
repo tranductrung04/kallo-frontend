@@ -270,6 +270,7 @@ export function ActivityWorkoutScreen({ navigation, route }: Props) {
             fallbackCategory={matchedBackendType?.category}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
+            priority="high"
             accessibilityLabel={activityTitle}
           />
         </View>

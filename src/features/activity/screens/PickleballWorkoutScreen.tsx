@@ -207,6 +207,7 @@ export function PickleballWorkoutScreen({ navigation, route }: Props) {
             fallbackCategory={matchedBackendType?.category ?? 'SPORT'}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
+            priority="high"
             accessibilityLabel={activityTitle}
           />
         </View>

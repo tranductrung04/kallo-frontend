@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
   Image,
@@ -45,7 +45,7 @@ import {
   SugarGuideModal,
   WorkoutGuideModal,
 } from '../components';
-import { useActivity } from '@/features/activity';
+import { prefetchActivityTypesImages, useActivity } from '@/features/activity';
 import { useGamification } from '@/features/gamification';
 import { formatNumber, todayKey } from '../utils';
 import { formatHeaderDate, formatWeightDate, getWeekDays } from './HomeDashboard/dateUtils';
@@ -304,6 +304,13 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const openWorkoutStatistics = () =>
     root?.navigate('WorkoutStatistics', { openConnectModal: !isStepConnected });
   const openActivityTracker = () => root?.navigate('ActivityTracker', { date: selectedDate });
+
+  // Pre-warm ảnh của 5 hoạt động trên Dashboard ngay khi danh mục activityTypes sẵn sàng
+  useEffect(() => {
+    if (activityState.activityTypes.length > 0) {
+      prefetchActivityTypesImages(activityState.activityTypes, { includeAll: false });
+    }
+  }, [activityState.activityTypes]);
 
   const handleSelectActivity = (activityLabel: string) => {
     if (activityLabel === 'Chạy bộ') {

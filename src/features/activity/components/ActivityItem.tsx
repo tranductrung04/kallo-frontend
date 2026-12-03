@@ -1,12 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import React from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { AppCard, AppText } from '@/components/common';
 import { CloseXIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 import { useActivity } from '../ActivityProvider';
 import { findBackendActivityType } from '../catalog';
-import { resolveActivityImageUri } from '../sportImages';
-import { ActivityTypeIcon } from './ActivityTypeIcon';
+import { ActivityImage } from './ActivityImage';
 import type { ActivityLog } from '../types';
 
 export function ActivityItem({
@@ -22,31 +21,19 @@ export function ActivityItem({
     activityState.activityTypes,
     log.backendCode ?? log.type
   );
-  const remoteImageUri = resolveActivityImageUri(matchedType?.imageUrl);
-  const [imageFailed, setImageFailed] = useState(false);
-
-  useEffect(() => {
-    setImageFailed(false);
-  }, [remoteImageUri]);
-
-  const showRemoteImage = Boolean(remoteImageUri) && !imageFailed;
 
   return (
     <AppCard style={styles.card}>
       <View style={styles.row}>
-        <View style={[styles.iconBox, { backgroundColor: theme.colors.primarySurface }]}>
-          {showRemoteImage ? (
-            <Image
-              source={{ uri: remoteImageUri! }}
-              style={styles.iconImage}
-              resizeMode="cover"
-              onError={() => setImageFailed(true)}
-              accessibilityLabel={log.name}
-            />
-          ) : (
-            <ActivityTypeIcon type={log.type} size={22} color={theme.colors.brandPrimary} />
-          )}
-        </View>
+        <ActivityImage
+          imageUrl={matchedType?.imageUrl}
+          fallbackId={log.backendCode ?? log.type}
+          fallbackName={log.name}
+          fallbackCategory={matchedType?.category}
+          style={styles.iconBox}
+          resizeMode="cover"
+          accessibilityLabel={log.name}
+        />
 
         <View style={styles.details}>
           <AppText variant="heading">{log.name}</AppText>
@@ -105,10 +92,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
-  },
-  iconImage: {
-    width: '100%',
-    height: '100%',
   },
   details: {
     flex: 1,
