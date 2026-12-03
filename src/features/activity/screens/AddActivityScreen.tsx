@@ -57,8 +57,10 @@ export function AddActivityScreen({ navigation, route }: Props) {
 
   useFocusEffect(
     useCallback(() => {
-      void refreshActivityTypes({ bypassCache: true });
-    }, [refreshActivityTypes])
+      if (activityState.activityTypes.length === 0) {
+        void refreshActivityTypes();
+      }
+    }, [activityState.activityTypes.length, refreshActivityTypes])
   );
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
@@ -340,9 +342,9 @@ export function AddActivityScreen({ navigation, route }: Props) {
           stickySectionHeadersEnabled={true}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          initialNumToRender={80}
-          maxToRenderPerBatch={80}
-          windowSize={21}
+          initialNumToRender={12}
+          maxToRenderPerBatch={10}
+          windowSize={5}
           style={styles.sectionList}
           contentContainerStyle={[
             styles.sectionListContent,

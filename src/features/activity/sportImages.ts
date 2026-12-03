@@ -129,8 +129,8 @@ export async function prefetchActivityImageUrls(
 }
 
 /**
- * Prefetch ảnh từ danh sách ActivityTypeResponse: ưu tiên 5 môn trên Dashboard trước,
- * sau đó prefetch nền các môn còn lại cho màn AddActivity.
+ * Prefetch ảnh từ danh sách ActivityTypeResponse: mặc định chỉ prefetch 5 môn ưu tiên trên Dashboard
+ * để tránh bắn hàng chục request nền làm nghẽn kết nối.
  */
 export function prefetchActivityTypesImages(
   activityTypes: ActivityTypeResponse[],
@@ -149,7 +149,7 @@ export function prefetchActivityTypesImages(
     if (!item.imageUrl) continue;
     if (prioritySet.has(item.code.toUpperCase())) {
       priorityUrls.push(item.imageUrl);
-    } else if (options?.includeAll !== false) {
+    } else if (options?.includeAll === true) {
       otherUrls.push(item.imageUrl);
     }
   }
