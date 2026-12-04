@@ -887,14 +887,15 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const getLeaderboard = useCallback(
     (metric: LeaderboardMetric): LeaderboardEntry[] => {
       return buildLeaderboard(metric, friends, {
-        name: 'Tôi',
+        name: auth?.user?.displayName || 'Tôi',
+        avatarUrl: auth?.user?.avatarUrl ?? undefined,
         streak: streak.currentStreak,
         challengeScore: userPoints,
         weeklySteps: IS_DEMO_MODE ? 48500 : 0,
         isSharing: gameSettings.sharePoints,
       });
     },
-    [friends, streak.currentStreak, userPoints, gameSettings.sharePoints]
+    [auth?.user?.avatarUrl, auth?.user?.displayName, friends, streak.currentStreak, userPoints, gameSettings.sharePoints]
   );
 
   const value: GamificationContextValue = {

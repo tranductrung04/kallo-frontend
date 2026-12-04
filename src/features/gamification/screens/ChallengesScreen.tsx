@@ -88,7 +88,7 @@ export function ChallengesScreen({ navigation, hideTopBar, onTabChange }: Challe
         <View style={styles.cardHeaderRow}>
           <View style={styles.cardHeaderLeft}>
             {/* Icon Tile */}
-            <View
+            {/* <View
               style={[
                 styles.challengeIconBox,
                 isWater && { backgroundColor: c.brandSoftTint },
@@ -106,7 +106,7 @@ export function ChallengesScreen({ navigation, hideTopBar, onTabChange }: Challe
               ) : (
                 <SparklesIcon size={22} color={c.vipStreak} />
               )}
-            </View>
+            </View> */}
 
             {/* Title & Date range */}
             <View style={styles.cardTitleBox}>
@@ -309,31 +309,11 @@ export function ChallengesScreen({ navigation, hideTopBar, onTabChange }: Challe
           </TouchableOpacity>
         </View>
 
-        {/* Motivational Mini Banner */}
-        <View style={[styles.motivationalBanner, { backgroundColor: c.surfaceMuted }]}>
-          <View style={styles.motivationalLeft}>
-            <View style={[styles.bannerBoltCircle, { backgroundColor: c.brandSoftTint }]}>
-              <LightningBoltIcon size={18} color={c.brandSecondary} />
-            </View>
-            <View style={styles.bannerTextColumn}>
-              <AppText variant="labelMd" color={c.textPrimary} style={styles.boldText} numberOfLines={1}>
-                Chuỗi năng động tuần này
-              </AppText>
-              <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
-                Hoàn thành 2 thử thách nữa để mở rương
-              </AppText>
-            </View>
-          </View>
-          <AppText variant="labelSm" color={c.brandPrimary} style={styles.bannerCountRatio}>
-            2/4
-          </AppText>
-        </View>
-
         {/* Challenges List */}
         <View style={styles.challengesListWrap}>
           {displayChallenges.length === 0 ? (
             <View style={[styles.emptyBox, { backgroundColor: c.surfaceMid }]}>
-              <SparklesIcon size={32} color={c.brandPrimary} />
+              <SparklesIcon size={32} color={c.textPrimary} />
               <AppText variant="headlineSm" color={c.textPrimary} style={{ marginTop: 8 }}>
                 Chưa có thử thách nào
               </AppText>
@@ -347,20 +327,6 @@ export function ChallengesScreen({ navigation, hideTopBar, onTabChange }: Challe
             displayChallenges.map(renderChallengeCard)
           )}
         </View>
-
-        {/* Micro Interaction Footer CTA */}
-        {challengeSubTab !== 'explore' && (
-          <TouchableOpacity
-            activeOpacity={0.85}
-            style={[styles.footerCtaBtn, { backgroundColor: c.surfaceHigh }]}
-            onPress={() => setChallengeSubTab('explore')}
-          >
-            <CirclePlusIcon size={20} color={c.brandPrimary} />
-            <AppText variant="labelLg" color={c.brandPrimary} style={styles.boldText}>
-              Tham gia thêm thử thách mới
-            </AppText>
-          </TouchableOpacity>
-        )}
       </View>
     </ScrollView>
   );

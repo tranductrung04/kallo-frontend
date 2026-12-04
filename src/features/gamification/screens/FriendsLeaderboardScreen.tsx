@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Image,
   RefreshControl,
@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '@/components/common';
 import {
@@ -42,6 +43,8 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const {
     incomingRequests,
+    refreshFriends,
+    refreshFriendRequests,
     userPoints,
     streak,
     getLeaderboard,
@@ -51,25 +54,51 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Simulate smooth skeleton on mount or pull-to-refresh
+  useFocusEffect(
+    useCallback(() => {
+      void refreshFriends();
+      void refreshFriendRequests();
+    }, [refreshFriends, refreshFriendRequests])
+  );
+
+  // Initial loading state
   useEffect(() => {
     const timer = setTimeout(() => {
       setIsLoading(false);
-    }, 450);
+    }, 300);
     return () => clearTimeout(timer);
   }, []);
 
-  const onRefresh = () => {
+  const onRefresh = async () => {
     setRefreshing(true);
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
+    try {
+      await Promise.all([refreshFriends(true), refreshFriendRequests(true)]);
+    } finally {
       setRefreshing(false);
-    }, 500);
+    }
   };
 
   const leaderboard = getLeaderboard(metric);
-  const isEmpty = leaderboard.length === 0;
+  const hasFriendsOnBoard = leaderboard.some((e) => !e.isCurrentUser);
+  const isEmpty = !hasFriendsOnBoard;
+
+  // Current week range (Monday to Sunday) & remaining days
+  const { weekRangeStr, daysLeftInWeek } = useMemo(() => {
+    const now = new Date();
+    const day = now.getDay();
+    const diffToMon = (day === 0 ? -6 : 1) - day;
+    const monday = new Date(now);
+    monday.setDate(now.getDate() + diffToMon);
+    const sunday = new Date(monday);
+    sunday.setDate(monday.getDate() + 6);
+    const fmt = (d: Date) =>
+      `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const remaining = day === 0 ? 0 : 7 - day;
+    return {
+      weekRangeStr: `${fmt(monday)} – ${fmt(sunday)}`,
+      daysLeftInWeek: remaining,
+    };
+  }, []);
 
   // Podium top 3
   const rank1 = leaderboard.find((e) => e.rank === 1);
@@ -80,16 +109,26 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
   const restList = leaderboard.filter((e) => e.rank > 3);
 
   // Current user entry
-  const userEntry = leaderboard.find((e) => e.isCurrentUser) || {
-    rank: 5,
-    score:
-      metric === 'streak'
-        ? (streak.currentStreak || 6)
-        : metric === 'steps'
-          ? 48500
-          : (userPoints || 720),
-    unit: metric === 'streak' ? 'ngày' : metric === 'steps' ? 'bước' : 'đ',
+  const currentUserInBoard = leaderboard.find((e) => e.isCurrentUser);
+  const fallbackScore =
+    metric === 'streak'
+      ? streak.currentStreak
+      : metric === 'steps'
+        ? 0
+        : userPoints;
+  const currentUnit = metric === 'streak' ? 'ngày' : metric === 'steps' ? 'bước' : 'đ';
+  const userEntry = currentUserInBoard || {
+    rank: 1,
+    score: fallbackScore,
+    unit: currentUnit,
   };
+  const higherPlayer =
+    currentUserInBoard && currentUserInBoard.rank > 1
+      ? leaderboard.find((e) => e.rank === currentUserInBoard.rank - 1)
+      : undefined;
+  const overtakeDiff = higherPlayer
+    ? Math.max(1, higherPlayer.score - userEntry.score + 1)
+    : 0;
 
   // ── Render Loading Skeleton ────────────────────────────────────────────────
   if (isLoading) {
@@ -277,7 +316,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
             <View style={styles.cycleBannerLeft}>
               <CalendarIcon size={16} color={c.brandPrimary} />
               <AppText variant="labelMd" color={c.textPrimary} style={styles.bold}>
-                Tuần này · 23/11 – 29/11
+                Tuần này · {weekRangeStr}
               </AppText>
             </View>
             <View style={styles.cycleResetChip}>
@@ -295,7 +334,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               </View>
               <View style={styles.spotlightInfo}>
                 <AppText variant="labelMd" color={c.textPrimary} style={styles.bold}>
-                  Thử thách Giữ Lửa Tuần 18
+                  Giữ lửa chuỗi ngày tuần này
                 </AppText>
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
                   Hoàn thành mục tiêu trước 23:59 mỗi ngày
@@ -304,7 +343,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
             </View>
             <View style={styles.spotlightChip}>
               <AppText variant="labelSm" color={c.brandPrimary} style={styles.bold}>
-                Còn 2 ngày
+                {daysLeftInWeek === 0 ? 'Ngày cuối tuần' : `Còn ${daysLeftInWeek} ngày`}
               </AppText>
             </View>
           </View>
@@ -313,7 +352,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
             <View style={styles.cycleBannerLeft}>
               <FootprintsIcon size={16} color={c.brandPrimary} />
               <AppText variant="labelMd" color={c.textPrimary} style={styles.bold}>
-                Vạn bước chân tuần này
+                Bước chân tuần · {weekRangeStr}
               </AppText>
             </View>
             <View style={styles.cycleResetChip}>
@@ -405,10 +444,10 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
 
               <View style={styles.soloPointsWrap}>
                 <AppText variant="headlineSm" color={c.brandPrimary} style={styles.bold}>
-                  {userPoints || 720}
+                  {userEntry.score.toLocaleString('vi-VN')}
                 </AppText>
                 <AppText variant="labelSm" color={c.textSecondary}>
-                  điểm
+                  {currentUnit}
                 </AppText>
               </View>
             </View>
@@ -422,7 +461,11 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                 <View style={styles.podiumCol}>
                   <View style={styles.podiumAvatarWrap}>
                     <View style={styles.podiumAvatarCircle}>
-                      <Image source={{ uri: rank2.avatarUrl }} style={styles.avatarImg} />
+                      {rank2.avatarUrl ? (
+                        <Image source={{ uri: rank2.avatarUrl }} style={styles.avatarImg} />
+                      ) : (
+                        <UserSingleIcon size={24} color={c.brandPrimary} />
+                      )}
                     </View>
                     <View style={styles.podiumRankBadge}>
                       <AppText variant="labelSm" color={c.textPrimary} style={styles.bold}>2</AppText>
@@ -435,13 +478,13 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                     {metric === 'streak' ? (
                       <FlameIcon size={12} color={c.vipStreak} />
                     ) : metric === 'steps' ? (
-                      <FootprintsIcon size={12} color={c.brandPrimary} />
+                      <FootprintsIcon size={12} color={c.vipStreak} />
                     ) : (
                       <TrophyIcon size={12} color={c.vipStreak} />
                     )}
                     <AppText
                       variant="labelSm"
-                      color={metric === 'steps' ? c.brandPrimary : c.vipStreak}
+                      color={c.vipStreak}
                       style={styles.bold}
                     >
                       {metric === 'streak'
@@ -465,7 +508,11 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   </View>
                   <View style={styles.podiumAvatarWrap}>
                     <View style={styles.podiumAvatarHero}>
-                      <Image source={{ uri: rank1.avatarUrl }} style={styles.avatarImg} />
+                      {rank1.avatarUrl ? (
+                        <Image source={{ uri: rank1.avatarUrl }} style={styles.avatarImg} />
+                      ) : (
+                        <UserSingleIcon size={28} color={c.brandPrimary} />
+                      )}
                     </View>
                     <View style={styles.podiumRankHeroBadge}>
                       <AppText variant="labelSm" color={c.onBrand} style={styles.bold}>1</AppText>
@@ -504,7 +551,11 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                 <View style={styles.podiumCol}>
                   <View style={styles.podiumAvatarWrap}>
                     <View style={styles.podiumAvatarCircle}>
-                      <Image source={{ uri: rank3.avatarUrl }} style={styles.avatarImg} />
+                      {rank3.avatarUrl ? (
+                        <Image source={{ uri: rank3.avatarUrl }} style={styles.avatarImg} />
+                      ) : (
+                        <UserSingleIcon size={24} color={c.brandPrimary} />
+                      )}
                     </View>
                     <View style={[styles.podiumRankBadge, { backgroundColor: isDark ? 'rgba(217, 119, 6, 0.25)' : '#FFDCC3' }]}>
                       <AppText variant="labelSm" color={c.vipStreak} style={styles.bold}>3</AppText>
@@ -569,7 +620,11 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                         </View>
 
                         <View style={styles.rankedAvatarWrap}>
-                          <Image source={{ uri: entry.avatarUrl }} style={styles.avatarImg} />
+                          {entry.avatarUrl ? (
+                            <Image source={{ uri: entry.avatarUrl }} style={styles.avatarImg} />
+                          ) : (
+                            <UserSingleIcon size={18} color={c.brandPrimary} />
+                          )}
                           {isHighlightJump && (
                             <View style={styles.pingBadge} />
                           )}
@@ -589,7 +644,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                             )}
                           </View>
                           <AppText variant="labelSm" color={c.textSecondary} numberOfLines={1}>
-                            {entry.subtitle ?? `Chuỗi ${entry.streakDays ?? 5} ngày`}
+                            {entry.subtitle ?? `Chuỗi ${entry.streakDays ?? 0} ngày`}
                           </AppText>
                         </View>
                       </View>
@@ -658,11 +713,15 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   </View>
                 </View>
                 <AppText variant="labelSm" color={c.textSecondary} numberOfLines={1}>
-                  {metric === 'streak'
-                    ? 'Chuỗi lửa đang cháy ổn định'
-                    : metric === 'steps'
-                      ? 'Còn 2.700 bước để vượt Minh Anh'
-                      : 'Còn 140 đ để vượt Minh Anh'}
+                  {higherPlayer
+                    ? `Còn ${overtakeDiff.toLocaleString('vi-VN')} ${currentUnit} để vượt ${higherPlayer.name}`
+                    : hasFriendsOnBoard && userEntry.rank === 1
+                      ? 'Bạn đang dẫn đầu bảng xếp hạng!'
+                      : metric === 'streak'
+                        ? streak.todayCompleted
+                          ? 'Hôm nay bạn đã hoàn thành chuỗi ngày'
+                          : 'Ghi nhận bữa ăn để duy trì chuỗi ngày'
+                        : 'Mời thêm bạn bè để cùng thi đua'}
                 </AppText>
               </View>
             </View>
@@ -696,7 +755,15 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               <View style={styles.streakPromptLeft}>
                 <FlameIcon size={15} color={c.vipStreak} />
                 <AppText variant="bodySm" color={c.textPrimary} numberOfLines={1}>
-                  Còn <AppText variant="bodySm" color={c.vipStreak} style={styles.bold}>1 ngày</AppText> để vượt Minh Anh
+                  {higherPlayer ? (
+                    <>
+                      Còn <AppText variant="bodySm" color={c.vipStreak} style={styles.bold}>{overtakeDiff} ngày</AppText> để vượt {higherPlayer.name}
+                    </>
+                  ) : streak.todayCompleted ? (
+                    'Hôm nay bạn đã giữ vững chuỗi ngày!'
+                  ) : (
+                    'Ghi nhận bữa ăn hôm nay để giữ chuỗi'
+                  )}
                 </AppText>
               </View>
               <TouchableOpacity
@@ -717,7 +784,13 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               <View style={styles.streakPromptLeft}>
                 <FootprintsIcon size={15} color={c.brandPrimary} />
                 <AppText variant="bodySm" color={c.textPrimary} numberOfLines={1}>
-                  Còn <AppText variant="bodySm" color={c.brandPrimary} style={styles.bold}>1.500 bước</AppText> để đạt mốc 50.000 tuần này
+                  {higherPlayer ? (
+                    <>
+                      Còn <AppText variant="bodySm" color={c.brandPrimary} style={styles.bold}>{overtakeDiff.toLocaleString('vi-VN')} bước</AppText> để vượt {higherPlayer.name}
+                    </>
+                  ) : (
+                    'Mục tiêu vận động tuần: 50.000 bước'
+                  )}
                 </AppText>
               </View>
               <View style={styles.recordNowBtn}>

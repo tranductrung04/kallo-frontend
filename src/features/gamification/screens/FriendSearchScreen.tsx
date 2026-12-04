@@ -371,8 +371,8 @@ export function FriendSearchScreen({ navigation }: Props) {
               </View>
             ) : (
               <View style={styles.emptyWrap}>
-                <View style={[styles.emptyIconCircle, { backgroundColor: c.brandSoftTint }]}>
-                  <UsersIcon size={34} color={c.brandPrimary} />
+                <View style={[styles.emptyIconCircle]}>
+                  <UsersIcon size={34} color={c.textPrimary} />
                 </View>
                 <AppText variant="headlineSm" color={c.textPrimary} align="center">
                   Kết nối bạn bè sống khỏe

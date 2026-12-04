@@ -637,7 +637,14 @@ export const INITIAL_FRIENDS: Friend[] = [
 export function buildLeaderboard(
   metric: LeaderboardMetric,
   friends: Friend[],
-  currentUser: { name: string; streak: number; challengeScore: number; weeklySteps: number; isSharing: boolean }
+  currentUser: {
+    name: string;
+    avatarUrl?: string;
+    streak: number;
+    challengeScore: number;
+    weeklySteps: number;
+    isSharing: boolean;
+  }
 ): LeaderboardEntry[] {
   const visibleFriends = friends.filter((f) => f.status === 'friend' && f.isSharing);
 
@@ -667,12 +674,14 @@ export function buildLeaderboard(
       id: 'current-user',
       name: `${currentUser.name} (Bạn)`,
       avatarGlyph: '⭐',
-      avatarUrl: 'https://lh3.googleusercontent.com/aida-public/AB6AXuC2laVb9iFB3y3SIuPYJcpVmutzk1UN6JrJRzolxoAtMHhJaNHIA6CuPYFDMrCFxktUnR-esFhPAkyJ20eIlQ2G7mZ-NlNmEKmFu-CnWHEi6d2dCe_0eIA9qgmqfUGXjQVGNOkt7fOf2CSA-b6ERKMQIcIfzLKe46HbjkdGWOhilNzCs5BQJLBifmv8eUod7J9RITrqLuo7U-v51ab2bBoPtQPSiZeN1f5vSaZfDV4',
+      avatarUrl: currentUser.avatarUrl,
       score: userScore,
       isCurrentUser: true,
       streakDays: currentUser.streak,
-      rankChange: '+1 hôm nay',
-      subtitle: 'Chuỗi lửa đang cháy ổn định',
+      subtitle:
+        currentUser.streak > 0
+          ? `Chuỗi ${currentUser.streak} ngày`
+          : 'Bắt đầu chuỗi ngày mới',
     });
   }
 
