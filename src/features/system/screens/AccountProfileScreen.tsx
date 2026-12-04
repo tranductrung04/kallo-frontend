@@ -56,6 +56,8 @@ import {
 import type { MainTabParamList, RootStackParamList } from "@/navigation/types";
 import { useTheme } from "@/theme";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { API_BASE_URL } from "@/services/api/client";
+import { resolveMediaImageUri } from "@/services/api/apiUtils";
 import {
   deleteAccount,
   getApiErrorMessage,
@@ -131,6 +133,12 @@ export function AccountProfileScreen({ navigation }: Props) {
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
   const [avatarLoading, setAvatarLoading] = useState(false);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+  const resolvedAvatarUri = resolveMediaImageUri(user?.avatarUrl, API_BASE_URL);
+
+  useEffect(() => {
+    setAvatarLoadFailed(false);
+  }, [resolvedAvatarUri]);
   const [age, setAge] = useState(22);
   const [heightCm, setHeightCm] = useState(160);
   const [weightKg, setWeightKg] = useState(60);
@@ -627,10 +635,11 @@ export function AccountProfileScreen({ navigation }: Props) {
             <View style={styles.avatarCircle}>
               {avatarLoading ? (
                 <ActivityIndicator color="#FFFFFF" />
-              ) : user?.avatarUrl ? (
+              ) : resolvedAvatarUri && !avatarLoadFailed ? (
                 <Image
-                  source={{ uri: user.avatarUrl }}
+                  source={{ uri: resolvedAvatarUri }}
                   style={styles.avatarImage}
+                  onError={() => setAvatarLoadFailed(true)}
                 />
               ) : (
                 <AppText
