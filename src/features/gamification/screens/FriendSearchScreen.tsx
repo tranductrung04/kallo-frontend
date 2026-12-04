@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   FlatList,
   Share,
@@ -8,6 +8,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
 import {
@@ -31,12 +32,20 @@ export function FriendSearchScreen({ navigation }: Props) {
   const { colors: c } = theme;
   const {
     gameSettings,
+    isGameSettingsLoading,
+    refreshGameSettings,
     searchUsers,
     sendFriendRequestToUser,
     respondFriendRequest,
     incomingRequests,
   } = useGamification();
   const { showAlert } = useAlert();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshGameSettings();
+    }, [refreshGameSettings])
+  );
 
   const [query, setQuery] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
@@ -95,6 +104,7 @@ export function FriendSearchScreen({ navigation }: Props) {
   };
 
   const handleShareMyCode = async () => {
+    if (!gameSettings.friendCode) return;
     try {
       await Share.share({
         message: `Hãy kết bạn với mình trên ứng dụng Kallo qua mã kết bạn: ${gameSettings.friendCode} để cùng nhau theo dõi sức khỏe và thi đua nhé!`,
@@ -198,10 +208,18 @@ export function FriendSearchScreen({ navigation }: Props) {
                 MÃ KẾT BẠN CỦA BẠN
               </AppText>
               <AppText variant="headlineMd" color={c.brandPrimary} style={styles.codeText}>
-                {gameSettings.friendCode}
+                {gameSettings.friendCode || (isGameSettingsLoading ? 'Đang tải...' : '---')}
               </AppText>
             </View>
-            <TouchableOpacity style={[styles.shareCodeBtn, { backgroundColor: c.brandAction }]} onPress={handleShareMyCode}>
+            <TouchableOpacity
+              style={[
+                styles.shareCodeBtn,
+                { backgroundColor: c.brandAction },
+                !gameSettings.friendCode && { opacity: 0.5 },
+              ]}
+              onPress={handleShareMyCode}
+              disabled={!gameSettings.friendCode}
+            >
               <ShareNodesIcon size={16} color={c.onBrand} />
               <AppText variant="caption" color={c.onBrand} style={styles.bold}>
                 Chia sẻ mã

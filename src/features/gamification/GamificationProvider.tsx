@@ -6,7 +6,12 @@ import { NutritionContext } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
 import { getAccessToken } from '@/services/api/tokenStorage';
 import { getUserScopedStorageKey } from '@/services/storage/userStorage';
-import { getStreak, getStreakApiErrorMessage } from './api';
+import {
+  getGameSettings,
+  getGameSettingsApiErrorMessage,
+  getStreak,
+  getStreakApiErrorMessage,
+} from './api';
 import type {
   Badge,
   Challenge,
@@ -41,6 +46,10 @@ const createInitialChallenges = (): Challenge[] =>
   IS_DEMO_MODE
     ? INITIAL_CHALLENGES
     : INITIAL_CHALLENGES.map((c) => ({ ...c, isJoined: false, isCompleted: false, currentProgress: 0 }));
+const createInitialGameSettings = (): GameSettings =>
+  IS_DEMO_MODE
+    ? INITIAL_GAME_SETTINGS
+    : { ...INITIAL_GAME_SETTINGS, friendCode: '' };
 
 const DEMO_STREAK: StreakInfo = {
   currentStreak: 7,
@@ -74,6 +83,9 @@ export type GamificationContextValue = {
   friends: Friend[];
   isSharingPrivacy: boolean;
   gameSettings: GameSettings;
+  isGameSettingsLoading: boolean;
+  gameSettingsError: string | null;
+  refreshGameSettings: (force?: boolean) => Promise<GameSettings | null>;
   incomingRequests: FriendRequest[];
   outgoingRequests: FriendRequest[];
   activeToast: GameEvent | null;
@@ -114,7 +126,9 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const [badges, setBadges] = useState<Badge[]>(createInitialBadges);
   const [challenges, setChallenges] = useState<Challenge[]>(createInitialChallenges);
   const [friends, setFriends] = useState<Friend[]>(IS_DEMO_MODE ? INITIAL_FRIENDS : []);
-  const [gameSettings, setGameSettings] = useState<GameSettings>(INITIAL_GAME_SETTINGS);
+  const [gameSettings, setGameSettings] = useState<GameSettings>(createInitialGameSettings);
+  const [isGameSettingsLoading, setIsGameSettingsLoading] = useState(false);
+  const [gameSettingsError, setGameSettingsError] = useState<string | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>(
     IS_DEMO_MODE ? INITIAL_INCOMING_REQUESTS : []
   );
@@ -152,6 +166,8 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   foodLogsRef.current = nutrition?.state.foodLogs;
   const lastStreakFetchRef = useRef<number>(0);
   const inFlightStreakRef = useRef<Promise<StreakInfo | null> | null>(null);
+  const lastGameSettingsFetchRef = useRef<number>(0);
+  const inFlightGameSettingsRef = useRef<Promise<GameSettings | null> | null>(null);
 
   const refreshStreak = useCallback(async (): Promise<StreakInfo | null> => {
     if (IS_DEMO_MODE) {
@@ -214,6 +230,48 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     return promise;
   }, []);
 
+  const refreshGameSettings = useCallback(async (force = false): Promise<GameSettings | null> => {
+    if (IS_DEMO_MODE) {
+      return null;
+    }
+    if (inFlightGameSettingsRef.current) {
+      return inFlightGameSettingsRef.current;
+    }
+    if (!force && Date.now() - lastGameSettingsFetchRef.current < 5000) {
+      return null;
+    }
+
+    const promise = (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          return null;
+        }
+        setIsGameSettingsLoading(true);
+        setGameSettingsError(null);
+        const res = await getGameSettings();
+        setGameSettings((prev) => ({
+          ...prev,
+          ...res,
+          friendCode: res.friendCode ?? prev.friendCode,
+        }));
+        lastGameSettingsFetchRef.current = Date.now();
+        return res;
+      } catch (err) {
+        const msg = getGameSettingsApiErrorMessage(err);
+        setGameSettingsError(msg);
+        console.warn('[GamificationProvider] getGameSettings failed (offline fallback active):', err);
+        return null;
+      } finally {
+        setIsGameSettingsLoading(false);
+        inFlightGameSettingsRef.current = null;
+      }
+    })();
+
+    inFlightGameSettingsRef.current = promise;
+    return promise;
+  }, []);
+
   // Restore cache
   useEffect(() => {
     let active = true;
@@ -224,12 +282,15 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     setBadges(createInitialBadges());
     setChallenges(createInitialChallenges());
     setFriends(IS_DEMO_MODE ? INITIAL_FRIENDS : []);
-    setGameSettings(INITIAL_GAME_SETTINGS);
+    setGameSettings(createInitialGameSettings());
+    setGameSettingsError(null);
     setIncomingRequests(IS_DEMO_MODE ? INITIAL_INCOMING_REQUESTS : []);
     setOutgoingRequests(IS_DEMO_MODE ? INITIAL_OUTGOING_REQUESTS : []);
     setActiveToast(null);
     lastStreakFetchRef.current = 0;
     inFlightStreakRef.current = null;
+    lastGameSettingsFetchRef.current = 0;
+    inFlightGameSettingsRef.current = null;
 
     if (!storageKey) {
       return () => {
@@ -247,7 +308,14 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
             if (Array.isArray(parsed.badges)) setBadges(parsed.badges);
             if (Array.isArray(parsed.challenges)) setChallenges(parsed.challenges);
             if (Array.isArray(parsed.friends)) setFriends(parsed.friends);
-            if (parsed.gameSettings) setGameSettings(parsed.gameSettings);
+            if (parsed.gameSettings) {
+              const cachedSettings = parsed.gameSettings as GameSettings;
+              setGameSettings(
+                !IS_DEMO_MODE && cachedSettings.friendCode === INITIAL_GAME_SETTINGS.friendCode
+                  ? { ...cachedSettings, friendCode: '' }
+                  : cachedSettings
+              );
+            }
             if (Array.isArray(parsed.incomingRequests)) setIncomingRequests(parsed.incomingRequests);
             if (Array.isArray(parsed.outgoingRequests)) setOutgoingRequests(parsed.outgoingRequests);
           } catch {
@@ -268,12 +336,13 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     };
   }, [storageKey]);
 
-  // Fetch streak once cache is ready and user is signed in
+  // Fetch streak & game settings once cache is ready and user is signed in
   useEffect(() => {
     if (isReady && (!auth || auth.status === 'signedIn')) {
       void refreshStreak();
+      void refreshGameSettings();
     }
-  }, [isReady, auth?.status, activeUserId, refreshStreak]);
+  }, [isReady, auth?.status, activeUserId, refreshStreak, refreshGameSettings]);
 
   // Save changes
   useEffect(() => {
@@ -378,7 +447,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     (target: string): { success: boolean; message: string } => {
       const clean = target.trim();
       if (!clean) return { success: false, message: 'Vui lòng nhập tên hoặc mã kết bạn' };
-      if (clean.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
+      if (gameSettings.friendCode && clean.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
         return { success: false, message: 'Bạn không thể tự kết bạn với chính mình' };
       }
       const existing = friends.find(
@@ -461,7 +530,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
       const q = query.trim().toLowerCase();
       if (!q) return [];
       // Match by friend code
-      if (q.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
+      if (gameSettings.friendCode && q.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
         return [];
       }
       return MOCK_SEARCH_USERS.filter((u) => u.displayName.toLowerCase().includes(q));
@@ -508,6 +577,9 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     friends,
     isSharingPrivacy,
     gameSettings,
+    isGameSettingsLoading,
+    gameSettingsError,
+    refreshGameSettings,
     incomingRequests,
     outgoingRequests,
     activeToast,

@@ -1,5 +1,6 @@
 import axios from 'axios';
 import { api } from '@/services/api/client';
+import type { GameSettings } from './types';
 
 export type StreakResponse = {
   currentStreak: number;
@@ -25,9 +26,13 @@ export function getStreak(): Promise<StreakResponse> {
   return api.get<ApiEnvelope<StreakResponse>>('/streak').then(unwrap);
 }
 
-export function getStreakApiErrorMessage(error: unknown): string {
+export function getGameSettings(): Promise<GameSettings> {
+  return api.get<ApiEnvelope<GameSettings>>('/users/me/game-settings').then(unwrap);
+}
+
+function formatGamificationApiError(error: unknown, resourceLabel: string): string {
   if (!axios.isAxiosError(error)) {
-    return error instanceof Error ? error.message : 'Có lỗi xảy ra khi lấy dữ liệu chuỗi ngày.';
+    return error instanceof Error ? error.message : `Có lỗi xảy ra khi lấy dữ liệu ${resourceLabel}.`;
   }
   if (!error.response) {
     return 'Không thể kết nối đến máy chủ. Đang sử dụng dữ liệu ngoại tuyến.';
@@ -41,14 +46,22 @@ export function getStreakApiErrorMessage(error: unknown): string {
     case 401:
       return 'Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.';
     case 403:
-      return 'Bạn không có quyền truy cập thông tin chuỗi ngày.';
+      return `Bạn không có quyền truy cập thông tin ${resourceLabel}.`;
     case 404:
-      return 'Không tìm thấy dữ liệu chuỗi ngày.';
+      return `Không tìm thấy dữ liệu ${resourceLabel}.`;
     case 500:
     case 502:
     case 503:
       return 'Máy chủ đang bận, vui lòng thử lại sau.';
     default:
-      return 'Có lỗi xảy ra khi tải dữ liệu chuỗi ngày. Vui lòng thử lại.';
+      return `Có lỗi xảy ra khi tải dữ liệu ${resourceLabel}. Vui lòng thử lại.`;
   }
+}
+
+export function getStreakApiErrorMessage(error: unknown): string {
+  return formatGamificationApiError(error, 'chuỗi ngày');
+}
+
+export function getGameSettingsApiErrorMessage(error: unknown): string {
+  return formatGamificationApiError(error, 'cài đặt trò chơi');
 }
