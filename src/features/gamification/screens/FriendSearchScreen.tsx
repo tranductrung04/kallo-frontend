@@ -1,6 +1,8 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  ActivityIndicator,
   FlatList,
+  Image,
   Share,
   StyleSheet,
   TextInput,
@@ -23,6 +25,7 @@ import {
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import type { UserSearchResult } from '../types';
+import { getFriendApiErrorMessage } from '../api';
 import { useGamification } from '../GamificationProvider';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FriendSearch'>;
@@ -49,40 +52,106 @@ export function FriendSearchScreen({ navigation }: Props) {
 
   const [query, setQuery] = useState('');
   const [hasSearched, setHasSearched] = useState(false);
+  const [isSearching, setIsSearching] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [sendingUserId, setSendingUserId] = useState<string | null>(null);
   const [results, setResults] = useState<UserSearchResult[]>([]);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const searchSeqRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, []);
+
+  const runSearch = useCallback(
+    async (text: string) => {
+      const trimmed = text.trim();
+      if (!trimmed) {
+        searchSeqRef.current += 1;
+        setResults([]);
+        setHasSearched(false);
+        setIsSearching(false);
+        setSearchError(null);
+        return;
+      }
+
+      const seq = ++searchSeqRef.current;
+      setIsSearching(true);
+      setSearchError(null);
+
+      try {
+        const found = await searchUsers(trimmed);
+        if (seq !== searchSeqRef.current) return;
+        setResults(found);
+        setHasSearched(true);
+      } catch (err) {
+        if (seq !== searchSeqRef.current) return;
+        setResults([]);
+        setHasSearched(true);
+        setSearchError(getFriendApiErrorMessage(err, 'tìm kiếm bạn bè'));
+      } finally {
+        if (seq === searchSeqRef.current) {
+          setIsSearching(false);
+        }
+      }
+    },
+    [searchUsers]
+  );
 
   const handleSearch = (text: string) => {
     setQuery(text);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+
     if (!text.trim()) {
+      searchSeqRef.current += 1;
       setResults([]);
       setHasSearched(false);
+      setIsSearching(false);
+      setSearchError(null);
       return;
     }
-    setHasSearched(true);
-    const found = searchUsers(text);
-    setResults(found);
+
+    debounceTimerRef.current = setTimeout(() => {
+      void runSearch(text);
+    }, 300);
   };
 
-  const handleSend = (user: UserSearchResult) => {
-    const res = sendFriendRequestToUser(user.displayName);
-    if (res.success) {
-      showAlert({
-        variant: 'success',
-        title: 'Thành công',
-        message: res.message,
+  const handleSend = async (user: UserSearchResult) => {
+    if (sendingUserId) return;
+    setSendingUserId(user.id);
+    try {
+      const res = await sendFriendRequestToUser({
+        userId: user.id,
+        displayName: user.displayName,
       });
-      // Update relationship in local list
-      setResults((prev) =>
-        prev.map((u) =>
-          u.id === user.id ? { ...u, relationship: 'PENDING_OUT' } : u
-        )
-      );
-    } else {
-      showAlert({
-        variant: 'warning',
-        title: 'Thông báo',
-        message: res.message,
-      });
+      if (res.success) {
+        showAlert({
+          variant: 'success',
+          title: 'Thành công',
+          message: res.message,
+        });
+        // Update relationship in local list
+        setResults((prev) =>
+          prev.map((u) =>
+            u.id === user.id ? { ...u, relationship: 'PENDING_OUT' } : u
+          )
+        );
+      } else {
+        showAlert({
+          variant: 'warning',
+          title: 'Thông báo',
+          message: res.message,
+        });
+      }
+    } finally {
+      setSendingUserId(null);
     }
   };
 
@@ -119,7 +188,11 @@ export function FriendSearchScreen({ navigation }: Props) {
       <AppCard style={styles.userCard}>
         <View style={styles.userInfo}>
           <View style={[styles.avatarBox, { backgroundColor: c.brandSoftTint }]}>
-            <UserSingleIcon size={24} color={c.brandPrimary} />
+            {item.avatarUrl ? (
+              <Image source={{ uri: item.avatarUrl }} style={styles.avatarImage} />
+            ) : (
+              <UserSingleIcon size={24} color={c.brandPrimary} />
+            )}
           </View>
           <View style={styles.userTextWrap}>
             <AppText variant="headlineSm" color={c.textPrimary}>
@@ -153,9 +226,12 @@ export function FriendSearchScreen({ navigation }: Props) {
             />
           ) : (
             <AppButton
-              label="+ Kết bạn"
+              label={sendingUserId === item.id ? 'Đang gửi...' : '+ Kết bạn'}
               variant="primary"
-              onPress={() => handleSend(item)}
+              disabled={Boolean(sendingUserId)}
+              onPress={() => {
+                void handleSend(item);
+              }}
             />
           )}
         </View>
@@ -190,6 +266,14 @@ export function FriendSearchScreen({ navigation }: Props) {
             placeholderTextColor={c.textSecondary}
             value={query}
             onChangeText={handleSearch}
+            onSubmitEditing={() => {
+              if (debounceTimerRef.current) {
+                clearTimeout(debounceTimerRef.current);
+                debounceTimerRef.current = null;
+              }
+              void runSearch(query);
+            }}
+            returnKeyType="search"
             autoCapitalize="none"
             autoCorrect={false}
           />
@@ -236,7 +320,26 @@ export function FriendSearchScreen({ navigation }: Props) {
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            hasSearched ? (
+            isSearching ? (
+              <View style={styles.emptyWrap}>
+                <ActivityIndicator size="small" color={c.brandPrimary} />
+                <AppText variant="bodySm" color={c.textSecondary} align="center">
+                  Đang tìm kiếm người dùng...
+                </AppText>
+              </View>
+            ) : searchError ? (
+              <View style={styles.emptyWrap}>
+                <View style={[styles.emptyIconCircle, { backgroundColor: c.surfaceHigh }]}>
+                  <SearchIcon size={32} color={c.textSecondary} />
+                </View>
+                <AppText variant="headlineSm" color={c.textPrimary} align="center">
+                  Không thể tìm kiếm
+                </AppText>
+                <AppText variant="bodySm" color={c.textSecondary} align="center">
+                  {searchError}
+                </AppText>
+              </View>
+            ) : hasSearched ? (
               <View style={styles.emptyWrap}>
                 <View style={[styles.emptyIconCircle, { backgroundColor: c.surfaceHigh }]}>
                   <SearchIcon size={32} color={c.textSecondary} />
@@ -357,6 +460,12 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  avatarImage: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
   },
   userTextWrap: {
     flex: 1,

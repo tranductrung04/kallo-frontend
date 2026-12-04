@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { api } from '@/services/api/client';
-import type { GameSettings } from './types';
+import type { GameSettings, UserSearchResult } from './types';
 
 export type StreakResponse = {
   currentStreak: number;
@@ -28,6 +28,33 @@ export function getStreak(): Promise<StreakResponse> {
 
 export function getGameSettings(): Promise<GameSettings> {
   return api.get<ApiEnvelope<GameSettings>>('/users/me/game-settings').then(unwrap);
+}
+
+export type FriendRequestPayload = { userId: string } | { friendCode: string };
+
+export type FriendRequestApiResponse = {
+  id: string;
+  requester: UserSearchResult;
+  addressee: UserSearchResult;
+  status: 'PENDING' | 'ACCEPTED' | 'DECLINED';
+  createdAt: string;
+  respondedAt: string | null;
+};
+
+export function searchUsersApi(query: string): Promise<UserSearchResult[]> {
+  return api
+    .get<ApiEnvelope<UserSearchResult[]>>('/users/search', {
+      params: { q: query },
+    })
+    .then(unwrap);
+}
+
+export function sendFriendRequestApi(
+  payload: FriendRequestPayload
+): Promise<FriendRequestApiResponse> {
+  return api
+    .post<ApiEnvelope<FriendRequestApiResponse>>('/friends/requests', payload)
+    .then(unwrap);
 }
 
 function formatGamificationApiError(error: unknown, resourceLabel: string): string {
@@ -64,4 +91,8 @@ export function getStreakApiErrorMessage(error: unknown): string {
 
 export function getGameSettingsApiErrorMessage(error: unknown): string {
   return formatGamificationApiError(error, 'cài đặt trò chơi');
+}
+
+export function getFriendApiErrorMessage(error: unknown, actionLabel = 'kết bạn'): string {
+  return formatGamificationApiError(error, actionLabel);
 }

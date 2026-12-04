@@ -7,10 +7,14 @@ import { todayKey } from '@/features/nutrition/utils';
 import { getAccessToken } from '@/services/api/tokenStorage';
 import { getUserScopedStorageKey } from '@/services/storage/userStorage';
 import {
+  getFriendApiErrorMessage,
   getGameSettings,
   getGameSettingsApiErrorMessage,
   getStreak,
   getStreakApiErrorMessage,
+  searchUsersApi,
+  sendFriendRequestApi,
+  type FriendRequestPayload,
 } from './api';
 import type {
   Badge,
@@ -73,6 +77,11 @@ const INITIAL_STREAK: StreakInfo = {
   atRisk: false,
 };
 
+export type SendFriendRequestTarget =
+  | string
+  | { userId: string; displayName?: string }
+  | { friendCode: string; displayName?: string };
+
 export type GamificationContextValue = {
   streak: StreakInfo;
   isStreakLoading: boolean;
@@ -94,7 +103,9 @@ export type GamificationContextValue = {
   unlockBadge: (badgeId: string) => void;
   joinChallenge: (challengeId: string) => void;
   sendFriendRequest: (username: string) => boolean;
-  sendFriendRequestToUser: (target: string) => { success: boolean; message: string };
+  sendFriendRequestToUser: (
+    target: SendFriendRequestTarget
+  ) => Promise<{ success: boolean; message: string }>;
   acceptFriendRequest: (friendId: string) => void;
   respondFriendRequest: (requestId: string, action: 'ACCEPT' | 'DECLINE') => void;
   cancelFriendRequest: (requestId: string) => void;
@@ -102,7 +113,7 @@ export type GamificationContextValue = {
   toggleSharingPrivacy: () => void;
   updateGameSettings: (newSettings: Partial<GameSettings>) => void;
   getLeaderboard: (metric: LeaderboardMetric) => LeaderboardEntry[];
-  searchUsers: (query: string) => UserSearchResult[];
+  searchUsers: (query: string) => Promise<UserSearchResult[]>;
   getChallengeById: (id: string) => Challenge | undefined;
   getFriendById: (id: string) => Friend | undefined;
   dismissToast: () => void;
@@ -444,25 +455,106 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   );
 
   const sendFriendRequestToUser = useCallback(
-    (target: string): { success: boolean; message: string } => {
-      const clean = target.trim();
-      if (!clean) return { success: false, message: 'Vui lòng nhập tên hoặc mã kết bạn' };
-      if (gameSettings.friendCode && clean.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
-        return { success: false, message: 'Bạn không thể tự kết bạn với chính mình' };
+    async (
+      target: SendFriendRequestTarget
+    ): Promise<{ success: boolean; message: string }> => {
+      if (IS_DEMO_MODE) {
+        const clean =
+          typeof target === 'string'
+            ? target.trim()
+            : (target.displayName ?? ('friendCode' in target ? target.friendCode : target.userId)).trim();
+        if (!clean) return { success: false, message: 'Vui lòng nhập tên hoặc mã kết bạn' };
+        if (gameSettings.friendCode && clean.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
+          return { success: false, message: 'Bạn không thể tự kết bạn với chính mình' };
+        }
+        const existing = friends.find(
+          (f) => f.name.toLowerCase() === clean.toLowerCase() || f.username.toLowerCase() === clean.toLowerCase()
+        );
+        if (existing) {
+          return { success: false, message: 'Đã có trong danh sách bạn bè' };
+        }
+        const ok = sendFriendRequest(clean);
+        if (ok) {
+          return { success: true, message: `Đã gửi lời mời tới ${clean}` };
+        }
+        return { success: false, message: 'Gửi lời mời thất bại hoặc đã gửi trước đó' };
       }
-      const existing = friends.find(
-        (f) => f.name.toLowerCase() === clean.toLowerCase() || f.username.toLowerCase() === clean.toLowerCase()
-      );
-      if (existing) {
-        return { success: false, message: 'Đã có trong danh sách bạn bè' };
+
+      let payload: FriendRequestPayload;
+      let label: string;
+
+      if (typeof target === 'string') {
+        const clean = target.trim();
+        if (!clean) {
+          return { success: false, message: 'Vui lòng nhập tên hoặc mã kết bạn' };
+        }
+        if (/^[a-zA-Z0-9]{8}$/.test(clean)) {
+          const code = clean.toUpperCase();
+          if (gameSettings.friendCode && code === gameSettings.friendCode.toUpperCase()) {
+            return { success: false, message: 'Bạn không thể tự kết bạn với chính mình' };
+          }
+          payload = { friendCode: code };
+          label = code;
+        } else {
+          return {
+            success: false,
+            message: 'Vui lòng chọn người dùng từ kết quả tìm kiếm hoặc nhập mã kết bạn 8 ký tự',
+          };
+        }
+      } else if ('userId' in target) {
+        if (!target.userId) {
+          return { success: false, message: 'Thiếu thông tin người dùng' };
+        }
+        if (activeUserId && target.userId === activeUserId) {
+          return { success: false, message: 'Bạn không thể tự kết bạn với chính mình' };
+        }
+        payload = { userId: target.userId };
+        label = target.displayName || 'người dùng này';
+      } else {
+        const code = target.friendCode.trim().toUpperCase();
+        if (!code) {
+          return { success: false, message: 'Vui lòng nhập mã kết bạn' };
+        }
+        if (gameSettings.friendCode && code === gameSettings.friendCode.toUpperCase()) {
+          return { success: false, message: 'Bạn không thể tự kết bạn với chính mình' };
+        }
+        payload = { friendCode: code };
+        label = target.displayName || code;
       }
-      const ok = sendFriendRequest(clean);
-      if (ok) {
-        return { success: true, message: `Đã gửi lời mời tới ${clean}` };
+
+      try {
+        const created = await sendFriendRequestApi(payload);
+        const addressee = created.addressee;
+        setOutgoingRequests((prev) => {
+          if (prev.some((r) => r.id === created.id || r.user.id === addressee.id)) {
+            return prev;
+          }
+          return [
+            ...prev,
+            {
+              id: created.id,
+              user: {
+                id: addressee.id,
+                displayName: addressee.displayName,
+                avatarUrl: addressee.avatarUrl,
+              },
+              status: created.status,
+              createdAt: created.createdAt,
+            },
+          ];
+        });
+        return {
+          success: true,
+          message: `Đã gửi lời mời tới ${addressee.displayName || label}`,
+        };
+      } catch (err) {
+        return {
+          success: false,
+          message: getFriendApiErrorMessage(err, 'gửi lời mời kết bạn'),
+        };
       }
-      return { success: false, message: 'Gửi lời mời thất bại hoặc đã gửi trước đó' };
     },
-    [friends, gameSettings.friendCode, sendFriendRequest]
+    [activeUserId, friends, gameSettings.friendCode, sendFriendRequest]
   );
 
   const acceptFriendRequest = useCallback((friendId: string) => {
@@ -523,19 +615,31 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   }, []);
 
   const searchUsers = useCallback(
-    (query: string): UserSearchResult[] => {
-      if (!IS_DEMO_MODE) {
+    async (query: string): Promise<UserSearchResult[]> => {
+      const trimmed = query.trim();
+      if (!trimmed) return [];
+      if (gameSettings.friendCode && trimmed.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
         return [];
       }
-      const q = query.trim().toLowerCase();
-      if (!q) return [];
-      // Match by friend code
-      if (gameSettings.friendCode && q.toUpperCase() === gameSettings.friendCode.toUpperCase()) {
-        return [];
+
+      if (IS_DEMO_MODE) {
+        const q = trimmed.toLowerCase();
+        return MOCK_SEARCH_USERS.filter((u) => u.displayName.toLowerCase().includes(q));
       }
-      return MOCK_SEARCH_USERS.filter((u) => u.displayName.toLowerCase().includes(q));
+
+      let found = await searchUsersApi(trimmed);
+      // Fallback to uppercase if user typed a lowercase 8-char friendCode and backend search is case-sensitive
+      if (
+        found.length === 0 &&
+        /^[a-zA-Z0-9]{8}$/.test(trimmed) &&
+        trimmed !== trimmed.toUpperCase()
+      ) {
+        found = await searchUsersApi(trimmed.toUpperCase());
+      }
+
+      return activeUserId ? found.filter((u) => u.id !== activeUserId) : found;
     },
-    [gameSettings.friendCode]
+    [activeUserId, gameSettings.friendCode]
   );
 
   const getChallengeById = useCallback(
