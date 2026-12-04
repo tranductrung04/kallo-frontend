@@ -1,12 +1,11 @@
 import React from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
+import { KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
 import { useTheme } from '@/theme';
 import { AuthLightBackground } from './AuthLightBackground';
 
@@ -24,23 +23,24 @@ export function passwordError(password: string) {
 
 export function AuthLayout({ children }: React.PropsWithChildren) {
   const theme = useTheme();
+  const insets = useSafeAreaInsets();
   const isDark = theme.scheme === 'dark';
 
   return (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+    <KeyboardSafeView
+      headerHeight={Math.max(insets.top, 10) + 48}
       style={[authStyles.safe, { backgroundColor: isDark ? theme.colors.canvasBase : '#FFFFFF' }]}
     >
       <StatusBar style={isDark ? 'light' : 'dark'} />
       {!isDark && <AuthLightBackground />}
-      <ScrollView
+      <KeyboardAwareScrollView
         contentContainerStyle={authStyles.content}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
         <View style={authStyles.innerContainer}>{children}</View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
+    </KeyboardSafeView>
   );
 }
 

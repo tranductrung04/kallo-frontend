@@ -10,7 +10,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { useAlert } from '@/components/common';
+import { KeyboardAwareScrollView, KeyboardSafeView, useAlert } from '@/components/common';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -411,7 +411,8 @@ export function CreateRecipeScreen({ navigation, route }: Props) {
           <View style={styles.headerRightPlaceholder} />
         </View>
 
-        <ScrollView
+        <KeyboardSafeView style={{ flex: 1 }}>
+        <KeyboardAwareScrollView
           style={styles.scrollBody}
           contentContainerStyle={[
             styles.scrollContent,
@@ -961,7 +962,7 @@ export function CreateRecipeScreen({ navigation, route }: Props) {
               + Thêm bước hướng dẫn
             </Text>
           </TouchableOpacity>
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* ── 7. Bottom CTA Button: Lưu công thức ───────────────────────── */}
         <View
@@ -1004,6 +1005,7 @@ export function CreateRecipeScreen({ navigation, route }: Props) {
             </Text>
           </TouchableOpacity>
         </View>
+        </KeyboardSafeView>
       </SafeAreaView>
 
       {/* ── Add Ingredient Modal (Theme Adaptive) ─────────────────────── */}
@@ -1013,16 +1015,18 @@ export function CreateRecipeScreen({ navigation, route }: Props) {
         animationType="slide"
         onRequestClose={() => setAddIngredientVisible(false)}
       >
-        <View style={styles.modalOverlay}>
+        <KeyboardSafeView style={styles.modalOverlay}>
           <View
             style={[
               styles.modalSheetContent,
               {
                 backgroundColor: isDark ? '#181427' : '#FFFFFF',
                 borderColor: isDark ? '#2E2744' : '#E4E0F0',
+                maxHeight: '90%',
               },
             ]}
           >
+            <KeyboardAwareScrollView showsVerticalScrollIndicator={false}>
             <Text
               style={[
                 styles.modalTitle,
@@ -1269,8 +1273,9 @@ export function CreateRecipeScreen({ navigation, route }: Props) {
                 <Text style={styles.modalConfirmText}>Thêm vào công thức</Text>
               </TouchableOpacity>
             </View>
+            </KeyboardAwareScrollView>
           </View>
-        </View>
+        </KeyboardSafeView>
       </Modal>
     </View>
   );

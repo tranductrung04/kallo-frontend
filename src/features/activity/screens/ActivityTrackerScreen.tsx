@@ -7,7 +7,7 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppButton, AppCard, AppInput, AppText, useAlert } from '@/components/common';
+import { AppButton, AppCard, AppInput, AppText, KeyboardAwareScrollView, KeyboardSafeView, useAlert } from '@/components/common';
 import { CloseXIcon, FlameIcon } from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
@@ -87,7 +87,8 @@ export function ActivityTrackerScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardSafeView hasHeader style={styles.safe}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <AppText variant="title">Vận động & Thể thao</AppText>
           <AppText color={theme.colors.textMuted}>
@@ -243,7 +244,8 @@ export function ActivityTrackerScreen({ navigation, route }: Props) {
             ))
           )}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

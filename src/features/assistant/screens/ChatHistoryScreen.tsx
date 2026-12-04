@@ -3,7 +3,7 @@ import { ActivityIndicator, FlatList, Pressable, StyleSheet, TextInput, View } f
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, useAlert } from '@/components/common';
+import { AppText, KeyboardSafeView, useAlert } from '@/components/common';
 import { CheckIcon, ChevronLeftIcon, CloseXIcon, MessageCircleIcon, PenLineIcon, RefreshCwIcon } from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
@@ -112,10 +112,12 @@ export function ChatHistoryScreen({ navigation }: Props) {
       <View style={styles.iconButton} />
     </View>
     {error ? <Pressable onPress={() => { setError(null); void load(); }} style={styles.error} accessibilityRole="alert"><RefreshCwIcon size={16} color={theme.colors.statusDanger} /><AppText variant="caption" color={theme.colors.statusDanger}>{error}</AppText></Pressable> : null}
+    <KeyboardSafeView style={styles.safe}>
     {loading ? <View style={styles.center}><ActivityIndicator color={theme.colors.brandPrimary} /></View> : <FlatList
       data={items}
       keyExtractor={(item) => item.id}
       contentContainerStyle={items.length ? styles.list : styles.emptyList}
+      keyboardShouldPersistTaps="handled"
       onEndReached={() => void loadMore()}
       onEndReachedThreshold={0.3}
       ListFooterComponent={loadingMore ? <ActivityIndicator style={styles.footerLoader} color={theme.colors.brandPrimary} /> : null}
@@ -130,6 +132,7 @@ export function ChatHistoryScreen({ navigation }: Props) {
         <Pressable onPress={(event) => { event.stopPropagation(); remove(item); }} style={styles.actionButton} accessibilityRole="button" accessibilityLabel="Xóa cuộc trò chuyện"><CloseXIcon size={18} color={theme.colors.statusDanger} /></Pressable>
       </Pressable>}
     />}
+    </KeyboardSafeView>
   </SafeAreaView>;
 }
 

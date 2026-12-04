@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   Image,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -20,7 +19,7 @@ import Svg, { Circle, Path, Rect } from 'react-native-svg';
 import type { RootStackParamList } from '@/navigation/types';
 import { CalendarIcon, CloseXIcon, PlusIcon } from '@/components/icons';
 import { MonthCalendarModal } from '@/components/common/MonthCalendarModal';
-import { useAlert } from '@/components/common';
+import { KeyboardSafeView, useAlert } from '@/components/common';
 import { todayKey } from '@/features/nutrition/utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { useActivity } from '../ActivityProvider';
@@ -353,8 +352,7 @@ export function RecordWeightScreen({ navigation, route }: Props) {
         animationType="fade"
         onRequestClose={() => setIsDirectInputVisible(false)}
       >
-        <KeyboardAvoidingView
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        <KeyboardSafeView
           style={styles.modalBackdrop}
         >
           <Pressable style={styles.modalOverlay} onPress={() => setIsDirectInputVisible(false)} />
@@ -384,7 +382,7 @@ export function RecordWeightScreen({ navigation, route }: Props) {
               </TouchableOpacity>
             </View>
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardSafeView>
       </Modal>
     </View>
   );

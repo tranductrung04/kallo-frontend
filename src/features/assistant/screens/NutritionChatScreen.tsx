@@ -3,8 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   Image,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   StyleSheet,
   TextInput,
@@ -13,7 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { images } from '@/assets/images';
-import { AppText } from '@/components/common';
+import { AppText, KeyboardSafeView } from '@/components/common';
 import {
   ChevronLeftIcon,
   CutleryIcon,
@@ -378,11 +376,13 @@ export function NutritionChatScreen({ route, navigation }: Props) {
 
       {error ? <Pressable onPress={() => setError(null)} style={[styles.errorBanner, { backgroundColor: theme.colors.surfaceHigh }]} accessibilityRole="alert"><RefreshCwIcon size={16} color={theme.colors.statusDanger} /><AppText variant="caption" color={theme.colors.statusDanger} style={styles.errorText}>{error}</AppText></Pressable> : null}
 
+      <KeyboardSafeView style={styles.safe}>
       {isLoading ? <View style={styles.loading}><ActivityIndicator color={theme.colors.brandPrimary} /><AppText variant="bodyMd" color={theme.colors.textSecondary}>Đang tải cuộc trò chuyện...</AppText></View> : <FlatList
         ref={flatListRef}
         data={messages}
         keyExtractor={(item) => item.id}
         contentContainerStyle={styles.messageList}
+        keyboardShouldPersistTaps="handled"
         {...listScrollProps}
         ListHeaderComponent={
           hasMoreMessages ? (
@@ -481,10 +481,10 @@ export function NutritionChatScreen({ route, navigation }: Props) {
       />}
 
       <View style={[styles.quickPromptsWrap, { borderTopColor: theme.colors.surfaceBorder }]}>
-        <FlatList horizontal showsHorizontalScrollIndicator={false} data={promptItems} keyExtractor={(item) => item} contentContainerStyle={styles.promptsList} renderItem={({ item }) => <Pressable style={[styles.promptChip, { backgroundColor: theme.colors.surfaceMid, borderColor: theme.colors.surfaceBorder }]} onPress={() => void handleSend(item)} disabled={isSending} accessibilityRole="button" accessibilityLabel={`Gợi ý: ${item}`}><MessageCircleIcon size={14} color={theme.colors.brandPrimary} /><AppText variant="caption" color={theme.colors.textPrimary}>{item}</AppText></Pressable>} />
+        <FlatList horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled" data={promptItems} keyExtractor={(item) => item} contentContainerStyle={styles.promptsList} renderItem={({ item }) => <Pressable style={[styles.promptChip, { backgroundColor: theme.colors.surfaceMid, borderColor: theme.colors.surfaceBorder }]} onPress={() => void handleSend(item)} disabled={isSending} accessibilityRole="button" accessibilityLabel={`Gợi ý: ${item}`}><MessageCircleIcon size={14} color={theme.colors.brandPrimary} /><AppText variant="caption" color={theme.colors.textPrimary}>{item}</AppText></Pressable>} />
       </View>
 
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={Platform.OS === 'ios' ? 88 : 0}>
+      <View>
         {voice.isListening ? (
           <View style={[styles.voiceListeningBar, { backgroundColor: theme.colors.surfaceHigh, borderTopColor: theme.colors.surfaceBorder }]}>
             <VoiceWaveform active volumeLevel={voice.volumeLevel} color={theme.colors.brandPrimary} barCount={5} height={22} />
@@ -519,7 +519,8 @@ export function NutritionChatScreen({ route, navigation }: Props) {
           </Pressable>
           <Pressable onPress={() => { if (voice.isListening) voice.stop(); void handleSend(); }} style={[styles.sendButton, { backgroundColor: inputText.trim() && !isSending ? theme.colors.brandPrimary : theme.colors.textDisabled }]} disabled={!inputText.trim() || isSending} accessibilityRole="button" accessibilityLabel="Gửi tin nhắn"><SendIcon size={19} color={theme.colors.onBrand} /></Pressable>
         </View>
-      </KeyboardAvoidingView>
+      </View>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

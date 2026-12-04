@@ -25,6 +25,8 @@ import {
   AppInput,
   AppSwitch,
   AppText,
+  KeyboardAwareScrollView,
+  KeyboardSafeView,
   useAlert,
 } from "@/components/common";
 import {
@@ -1836,7 +1838,7 @@ export function AccountProfileScreen({ navigation }: Props) {
         animationType="slide"
         onRequestClose={() => setShowEditNameModal(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardSafeView style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalContent,
@@ -1868,7 +1870,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               />
             </View>
           </View>
-        </View>
+        </KeyboardSafeView>
       </Modal>
 
       {/* ── 5. Delete Account Confirmation Modal ───────────────────────── */}
@@ -1878,7 +1880,7 @@ export function AccountProfileScreen({ navigation }: Props) {
         animationType="slide"
         onRequestClose={() => setShowDeleteModal(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardSafeView style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalContent,
@@ -1945,7 +1947,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               </View>
             </View>
           </View>
-        </View>
+        </KeyboardSafeView>
       </Modal>
       {/* ── 6. Edit Physical Profile Modal (Chỉnh sửa hồ sơ thể chất) ─── */}
       <Modal
@@ -1954,7 +1956,7 @@ export function AccountProfileScreen({ navigation }: Props) {
         animationType="slide"
         onRequestClose={() => setShowEditPhysicalModal(false)}
       >
-        <View style={styles.modalBackdrop}>
+        <KeyboardSafeView style={styles.modalBackdrop}>
           <View
             style={[
               styles.modalContent,
@@ -1970,7 +1972,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               </TouchableOpacity>
             </View>
 
-            <ScrollView
+            <KeyboardAwareScrollView
               showsVerticalScrollIndicator={false}
               style={{ marginVertical: 8 }}
             >
@@ -2193,7 +2195,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                   </View>
                 </View>
               )}
-            </ScrollView>
+            </KeyboardAwareScrollView>
 
             <AppButton
               label="Lưu hồ sơ thể chất"
@@ -2202,7 +2204,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               onPress={handleSavePhysicalProfile}
             />
           </View>
-        </View>
+        </KeyboardSafeView>
       </Modal>
 
       {/* ── 7. Chronic Conditions Modal (Quản lý bệnh mạn tính) ───────── */}

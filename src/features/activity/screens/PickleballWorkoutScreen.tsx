@@ -13,6 +13,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
+import { KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
@@ -198,6 +199,12 @@ export function PickleballWorkoutScreen({ navigation, route }: Props) {
         {/* Subtle border under header */}
         <View style={styles.headerDivider} />
 
+        <KeyboardSafeView style={{ flex: 1 }}>
+          <KeyboardAwareScrollView
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={{ paddingBottom: 32 }}
+          >
+
         {/* ── Hero Pickleball Image ─────────────────────────── */}
         <View style={styles.heroWrapper}>
           <ActivityImage
@@ -278,6 +285,8 @@ export function PickleballWorkoutScreen({ navigation, route }: Props) {
           </TouchableOpacity>
           <View style={styles.rowDivider} />
         </View>
+          </KeyboardAwareScrollView>
+        </KeyboardSafeView>
 
         {/* ── Modal chọn Mức độ (Bottom Sheet) ─────────────── */}
         <IntensityPickerModal

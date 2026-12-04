@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
-import { AppButton, AppText, ProgressBar } from '@/components/common';
+import { StyleSheet, View } from 'react-native';
+import { AppButton, AppText, KeyboardAwareScrollView, KeyboardSafeView, ProgressBar } from '@/components/common';
 import { useTheme } from '@/theme';
 import {
   BasicInfoStep,
@@ -94,10 +94,11 @@ export function HealthProfileSetupScreen({
   }
 
   return (
-    <ScrollView
-      style={[styles.safe, { backgroundColor: theme.colors.background }]}
-      contentContainerStyle={styles.content}
-    >
+    <KeyboardSafeView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
+      <KeyboardAwareScrollView
+        style={styles.safe}
+        contentContainerStyle={styles.content}
+      >
       <ProgressBar value={(step + 1) / totalSteps} />
       <AppText variant="caption" color={theme.colors.textMuted}>
         Bước {step + 1}/{totalSteps}
@@ -186,7 +187,8 @@ export function HealthProfileSetupScreen({
           />
         )}
       </View>
-    </ScrollView>
+      </KeyboardAwareScrollView>
+    </KeyboardSafeView>
   );
 }
 

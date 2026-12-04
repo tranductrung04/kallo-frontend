@@ -1,10 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   Image,
-  KeyboardAvoidingView,
-  Platform,
   SafeAreaView,
-  ScrollView,
   StyleSheet,
   TextInput,
   TouchableOpacity,
@@ -12,7 +9,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { images } from '@/assets/images';
-import { AppText } from '@/components/common';
+import { AppText, KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
 import { CheckIcon, ChevronLeftIcon, CloseXIcon, PlusIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 import { AnimatedCard, AnimatedRadio } from '../components';
@@ -132,11 +129,8 @@ export function DietAndAllergiesSelectionScreen({
   };
 
   const content = (
-    <KeyboardAvoidingView
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      style={{ flex: 1 }}
-    >
-      <ScrollView
+    <KeyboardSafeView style={{ flex: 1 }}>
+      <KeyboardAwareScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
@@ -431,8 +425,8 @@ export function DietAndAllergiesSelectionScreen({
             <AppText style={styles.buttonText}>Tiếp tục</AppText>
           </TouchableOpacity>
         </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
+      </KeyboardAwareScrollView>
+    </KeyboardSafeView>
   );
 
   if (hideHeader) {
