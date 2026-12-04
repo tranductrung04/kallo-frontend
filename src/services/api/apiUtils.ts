@@ -4,6 +4,40 @@ export type ApiErrorDetail = {
   details?: Record<string, unknown> | null;
 };
 
+const DIRECT_MEDIA_URI_RE =
+  /^(https?:\/\/|file:\/\/|content:\/\/|data:|blob:|ph:\/\/|assets-library:\/\/)/i;
+const LOOPBACK_URL_RE = /^(https?:\/\/)(localhost|127\.0\.0\.1)(:\d+)?(\/.*)?$/i;
+const IPV4_HOST_RE = /^(\d{1,3}\.){3}\d{1,3}$/;
+
+/**
+ * Chuẩn hóa URI ảnh từ backend (MinIO/CDN/relative path/local file) để hiển thị được trên cả Web, iOS và Android Emulator.
+ */
+export function resolveMediaImageUri(
+  uri?: string | null,
+  apiBaseUrl?: string
+): string | null {
+  if (!uri) return null;
+  const trimmed = uri.trim();
+  if (!trimmed) return null;
+
+  if (DIRECT_MEDIA_URI_RE.test(trimmed)) {
+    const loopbackMatch = trimmed.match(LOOPBACK_URL_RE);
+    if (loopbackMatch && apiBaseUrl) {
+      const apiHostMatch = apiBaseUrl.trim().match(/^https?:\/\/([^/:?#]+)/i);
+      const apiHost = apiHostMatch?.[1];
+      if (apiHost && IPV4_HOST_RE.test(apiHost)) {
+        const [, scheme, , port = '', rest = ''] = loopbackMatch;
+        return `${scheme}${apiHost}${port}${rest}`;
+      }
+    }
+    return trimmed;
+  }
+
+  if (!apiBaseUrl) return trimmed;
+  const origin = apiBaseUrl.replace(/\/api\/?$/, '').replace(/\/+$/, '');
+  return trimmed.startsWith('/') ? `${origin}${trimmed}` : `${origin}/${trimmed}`;
+}
+
 export type ApiResponse<T> = {
   success?: boolean;
   data: T;

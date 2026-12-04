@@ -11,6 +11,7 @@ import { toast } from '@/components/common';
 import { useAuth } from '@/features/auth/AuthProvider';
 import { findActivityMeta, mapActivityTypeToBackendCode, mapBackendCodeToActivityType } from './catalog';
 import { readNativeHealthData, requestNativeHealthPermission } from './healthNative';
+import { prefetchActivityTypesImages } from './sportImages';
 import {
   aggregateDailyActivity,
   calculateCaloriesBurned,
@@ -125,6 +126,7 @@ function toActivityLog(res: ActivityResponse, activityTypes?: ActivityTypeRespon
     intensity: intensityMap[res.intensity] || 'moderate',
     source: (res.source as any) || 'MANUAL',
     timestamp: res.startedAt,
+    backendCode: res.activityType,
     note: res.note ?? undefined,
     routePolyline: res.routePolyline ?? undefined,
   };
@@ -230,6 +232,10 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         getActivitySummary({ date: todayKey() }),
       ]);
 
+      if (typesRes.status === 'fulfilled' && Array.isArray(typesRes.value)) {
+        prefetchActivityTypesImages(typesRes.value);
+      }
+
       setState((prev) => {
         const resolvedTypes = typesRes.status === 'fulfilled' ? typesRes.value : prev.activityTypes;
 
@@ -333,6 +339,27 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
     }
   }, []);
 
+  // ── Refresh Activity Types Catalog ────────────────────────────
+  const refreshActivityTypes = useCallback(
+    async (options?: { bypassCache?: boolean }): Promise<ActivityTypeResponse[]> => {
+      try {
+        const types = await getActivityTypes(options);
+        if (Array.isArray(types)) {
+          prefetchActivityTypesImages(types);
+          setState((prev) => ({
+            ...prev,
+            activityTypes: types,
+          }));
+          return types;
+        }
+      } catch (err) {
+        console.warn('[ActivityProvider] refreshActivityTypes error:', err);
+      }
+      return stateRef.current.activityTypes;
+    },
+    []
+  );
+
   // ── Refresh Weight Logs ───────────────────────────────────────
   const refreshWeightLogs = useCallback(async () => {
     try {
@@ -435,6 +462,12 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         }
       }
 
+      const backendActivityType = mapActivityTypeToBackendCode(
+        input.type,
+        currentState.activityTypes,
+        input.backendCode
+      );
+
       const log: ActivityLog = {
         ...input,
         id: clientUuid,
@@ -444,6 +477,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         caloriesBurned: calories,
         source: input.source || 'MANUAL',
         timestamp: startedAt,
+        backendCode: backendActivityType,
       };
 
       const prevSummarySnapshot = currentState.dailySummary[date];
@@ -487,11 +521,6 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
         };
       });
 
-      const backendActivityType = mapActivityTypeToBackendCode(
-        input.type,
-        currentState.activityTypes,
-        input.backendCode
-      );
       const createPayload: CreateActivityInput = {
         clientUuid,
         activityType: backendActivityType,
@@ -1294,6 +1323,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       isHealthSyncConnected,
       updateStepGoal,
       refreshActivities,
+      refreshActivityTypes,
       refreshWeightLogs,
       addWeightLog,
       updateWeightLog,
@@ -1319,6 +1349,7 @@ export function ActivityProvider({ children }: React.PropsWithChildren) {
       isHealthSyncConnected,
       updateStepGoal,
       refreshActivities,
+      refreshActivityTypes,
       refreshWeightLogs,
       addWeightLog,
       updateWeightLog,

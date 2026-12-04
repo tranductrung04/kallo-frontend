@@ -47,6 +47,7 @@ export type ActivityLog = {
   timestamp?: string;
   clientUuid?: string;
   remoteId?: string;
+  backendCode?: string;
   note?: string;
   routePolyline?: string;
 };
@@ -161,6 +162,7 @@ export type ActivityContextValue = {
   updateStepGoal: (goal: number) => void;
   // Enhanced API actions
   refreshActivities: () => Promise<void>;
+  refreshActivityTypes: (options?: { bypassCache?: boolean }) => Promise<ActivityTypeResponse[]>;
   refreshWeightLogs: () => Promise<void>;
   addWeightLog: (weightKg: number, date?: string, note?: string, photoUri?: string) => Promise<WeightLogItem | null>;
   updateWeightLog: (id: string, weightKg: number, date?: string, note?: string) => Promise<WeightLogItem | null>;

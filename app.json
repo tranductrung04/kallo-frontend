@@ -48,7 +48,8 @@
             "minSdkVersion": 26
           }
         }
-      ]
+      ],
+      "expo-image"
     ],
     "android": {
       "package": "com.kallo.mobile",

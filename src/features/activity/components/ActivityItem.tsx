@@ -3,8 +3,9 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { AppCard, AppText } from '@/components/common';
 import { CloseXIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
-import { ActivityTypeIcon } from './ActivityTypeIcon';
-import { findActivityMeta } from '../catalog';
+import { useActivity } from '../ActivityProvider';
+import { findBackendActivityType } from '../catalog';
+import { ActivityImage } from './ActivityImage';
 import type { ActivityLog } from '../types';
 
 export function ActivityItem({
@@ -15,14 +16,24 @@ export function ActivityItem({
   onDelete?: (id: string) => void;
 }) {
   const theme = useTheme();
-  const meta = findActivityMeta(log.type);
+  const { state: activityState } = useActivity();
+  const matchedType = findBackendActivityType(
+    activityState.activityTypes,
+    log.backendCode ?? log.type
+  );
 
   return (
     <AppCard style={styles.card}>
       <View style={styles.row}>
-        <View style={[styles.iconBox, { backgroundColor: theme.colors.primarySurface }]}>
-          <ActivityTypeIcon type={log.type} size={22} color={theme.colors.brandPrimary} />
-        </View>
+        <ActivityImage
+          imageUrl={matchedType?.imageUrl}
+          fallbackId={log.backendCode ?? log.type}
+          fallbackName={log.name}
+          fallbackCategory={matchedType?.category}
+          style={styles.iconBox}
+          resizeMode="cover"
+          accessibilityLabel={log.name}
+        />
 
         <View style={styles.details}>
           <AppText variant="heading">{log.name}</AppText>
@@ -78,6 +89,7 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
+    overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',
   },

@@ -1,6 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
 import {
-  Image,
   Keyboard,
   StatusBar,
   StyleSheet,
@@ -15,10 +14,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '@/navigation/types';
 import { ChevronLeftIcon, ChevronRightIcon } from '@/components/icons';
-import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useActivity } from '../ActivityProvider';
-import { IntensityPickerModal } from '../components';
+import { findBackendActivityType } from '../catalog';
+import { ActivityImage, IntensityPickerModal } from '../components';
 import { calculateCaloriesBurned } from '../utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
@@ -75,7 +74,13 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
   const { state: nutritionState } = useNutrition();
 
   const selectedDate = route.params?.date || nutritionState.selectedDate || todayKey();
-  const activityTitle = route.params?.activityName || 'Yoga';
+  const activityCode = route.params?.activityCode ?? 'YOGA_HATHA';
+  const matchedBackendType = useMemo(
+    () => findBackendActivityType(activityState.activityTypes, activityCode),
+    [activityState.activityTypes, activityCode]
+  );
+  const resolvedImageUrl = route.params?.imageUrl ?? matchedBackendType?.imageUrl ?? null;
+  const activityTitle = route.params?.activityName || matchedBackendType?.nameVi || 'Yoga';
 
   // User weight fallback
   const userWeight =
@@ -157,6 +162,7 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
     addActivityLog({
       date: selectedDate,
       type: 'yoga',
+      backendCode: matchedBackendType?.code ?? activityCode,
       name: activityTitle,
       durationMinutes: finalDur,
       caloriesBurned: finalCal,
@@ -216,11 +222,15 @@ export function YogaWorkoutScreen({ navigation, route }: Props) {
 
         {/* ── Hero Yoga Image ──────────────────────────────── */}
         <View style={styles.heroWrapper}>
-          <Image
-            source={images.yogaPractice}
+          <ActivityImage
+            imageUrl={resolvedImageUrl}
+            fallbackId="y_yoga"
+            fallbackName={activityTitle}
+            fallbackCategory={matchedBackendType?.category ?? 'MIND_BODY'}
             style={[styles.heroImage, { width: heroWidth, height: heroHeight }]}
             resizeMode="cover"
-            accessibilityLabel="Yoga"
+            priority="high"
+            accessibilityLabel={activityTitle}
           />
         </View>
 

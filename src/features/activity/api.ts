@@ -14,6 +14,7 @@ export type ActivityTypeResponse = {
   metVigorous: number | null;
   hasDistance: boolean;
   sortOrder: number;
+  imageUrl?: string | null;
 };
 
 export type ActivityResponse = {
@@ -229,8 +230,14 @@ export function getActivitySummary(params?: {
 
 // ── Activity Types API ──────────────────────────────────────────
 
-export function getActivityTypes(): Promise<ActivityTypeResponse[]> {
-  return api.get<ApiEnvelope<ActivityTypeResponse[]>>('/activity-types').then(unwrap);
+export function getActivityTypes(options?: { bypassCache?: boolean }): Promise<ActivityTypeResponse[]> {
+  return api
+    .get<ApiEnvelope<ActivityTypeResponse[]>>('/activity-types', {
+      ...(options?.bypassCache
+        ? { headers: { 'Cache-Control': 'no-cache', Pragma: 'no-cache' } }
+        : {}),
+    })
+    .then(unwrap);
 }
 
 // ── Health Sync API ─────────────────────────────────────────────

@@ -2,20 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { Image, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { images } from '@/assets/images';
 import { API_BASE_URL } from '@/services/api/client';
+import { resolveMediaImageUri } from '@/services/api/apiUtils';
 import { useTheme } from '@/theme';
-
-const DIRECT_URI_RE = /^(https?:\/\/|file:\/\/|content:\/\/|data:|blob:|ph:\/\/|assets-library:\/\/)/i;
 
 /**
  * Chuẩn hóa URI ảnh món ăn (hỗ trợ URL tuyệt đối, URI local và đường dẫn tương đối từ backend).
  */
 export function resolveFoodImageUri(uri?: string | null): string | null {
-  if (!uri) return null;
-  const trimmed = uri.trim();
-  if (!trimmed) return null;
-  if (DIRECT_URI_RE.test(trimmed)) return trimmed;
-  const origin = API_BASE_URL.replace(/\/api\/?$/, '');
-  return trimmed.startsWith('/') ? `${origin}${trimmed}` : `${origin}/${trimmed}`;
+  return resolveMediaImageUri(uri, API_BASE_URL);
 }
 
 export type FoodThumbnailProps = {
