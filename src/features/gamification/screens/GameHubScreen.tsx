@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   Image,
   ScrollView,
@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '@/components/common';
 import {
@@ -46,12 +47,21 @@ export function GameHubScreen({ navigation }: Props) {
   const {
     streak,
     friends,
+    refreshFriends,
     incomingRequests,
+    refreshFriendRequests,
     userPoints,
     challenges,
     badges,
     getLeaderboard,
   } = useGamification();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshFriends();
+      void refreshFriendRequests();
+    }, [refreshFriends, refreshFriendRequests])
+  );
 
   const pointsLeaderboard = getLeaderboard('challenge');
   const userRankEntry = pointsLeaderboard.find((e) => e.isCurrentUser);

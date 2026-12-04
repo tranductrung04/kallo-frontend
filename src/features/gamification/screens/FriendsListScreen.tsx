@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TextInput,
@@ -8,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText, useAlert } from '@/components/common';
 import {
@@ -35,8 +37,22 @@ export function FriendsListScreen({ navigation }: Props) {
   const theme = useTheme();
   const { colors: c } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { friends, incomingRequests, unfriend } = useGamification();
+  const {
+    friends,
+    isFriendsLoading,
+    refreshFriends,
+    incomingRequests,
+    refreshFriendRequests,
+    unfriend,
+  } = useGamification();
   const { showConfirm, showAlert } = useAlert();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshFriends();
+      void refreshFriendRequests();
+    }, [refreshFriends, refreshFriendRequests])
+  );
 
   const [searchQuery, setSearchQuery] = useState('');
   const [activeActionFriendId, setActiveActionFriendId] = useState<string | null>(null);
@@ -58,14 +74,22 @@ export function FriendsListScreen({ navigation }: Props) {
       confirmText: 'Hủy kết bạn',
       cancelText: 'Giữ lại',
       destructive: true,
-      onConfirm: () => {
-        unfriend(friend.id);
+      onConfirm: async () => {
+        const res = await unfriend(friend.id);
         setActiveActionFriendId(null);
-        showAlert({
-          title: 'Đã hủy kết bạn',
-          message: `Đã hủy kết bạn với ${friend.name}`,
-          variant: 'info',
-        });
+        if (res.success) {
+          showAlert({
+            title: 'Đã hủy kết bạn',
+            message: `Đã hủy kết bạn với ${friend.name}`,
+            variant: 'info',
+          });
+        } else {
+          showAlert({
+            title: 'Không thể hủy kết bạn',
+            message: res.message,
+            variant: 'warning',
+          });
+        }
       },
     });
   };
@@ -117,7 +141,20 @@ export function FriendsListScreen({ navigation }: Props) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isFriendsLoading}
+            onRefresh={() => {
+              void Promise.all([refreshFriends(true), refreshFriendRequests(true)]);
+            }}
+            tintColor={c.brandPrimary}
+            colors={[c.brandPrimary]}
+          />
+        }
+      >
         {/* ── Top Stat Banner ─────────────────────────────────────────── */}
         <View style={styles.topStatBanner}>
           <View style={styles.statLeftRow}>

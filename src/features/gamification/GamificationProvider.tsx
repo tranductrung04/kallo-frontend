@@ -7,13 +7,20 @@ import { todayKey } from '@/features/nutrition/utils';
 import { getAccessToken } from '@/services/api/tokenStorage';
 import { getUserScopedStorageKey } from '@/services/storage/userStorage';
 import {
+  cancelFriendRequestApi,
   getFriendApiErrorMessage,
+  getFriendRequestsApi,
+  getFriendsApi,
   getGameSettings,
   getGameSettingsApiErrorMessage,
   getStreak,
   getStreakApiErrorMessage,
+  respondFriendRequestApi,
   searchUsersApi,
   sendFriendRequestApi,
+  unfriendApi,
+  type FriendApiItem,
+  type FriendRequestApiResponse,
   type FriendRequestPayload,
 } from './api';
 import type {
@@ -55,6 +62,21 @@ const createInitialGameSettings = (): GameSettings =>
     ? INITIAL_GAME_SETTINGS
     : { ...INITIAL_GAME_SETTINGS, friendCode: '' };
 
+function formatRequestTimestamp(isoString: string): string {
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return isoString;
+  const diffMs = Date.now() - date.getTime();
+  const diffMins = Math.floor(diffMs / 60000);
+  if (diffMins < 1) return 'Vừa xong';
+  if (diffMins < 60) return `Gửi ${diffMins} phút trước`;
+  const diffHours = Math.floor(diffMins / 60);
+  if (diffHours < 24) return `Gửi ${diffHours} giờ trước`;
+  const diffDays = Math.floor(diffHours / 24);
+  if (diffDays === 1) return 'Gửi hôm qua';
+  if (diffDays < 7) return `Gửi ${diffDays} ngày trước`;
+  return `Gửi ngày ${String(date.getDate()).padStart(2, '0')}/${String(date.getMonth() + 1).padStart(2, '0')}/${date.getFullYear()}`;
+}
+
 const DEMO_STREAK: StreakInfo = {
   currentStreak: 7,
   longestStreak: 12,
@@ -90,6 +112,8 @@ export type GamificationContextValue = {
   badges: Badge[];
   challenges: Challenge[];
   friends: Friend[];
+  isFriendsLoading: boolean;
+  refreshFriends: (force?: boolean) => Promise<void>;
   isSharingPrivacy: boolean;
   gameSettings: GameSettings;
   isGameSettingsLoading: boolean;
@@ -97,6 +121,8 @@ export type GamificationContextValue = {
   refreshGameSettings: (force?: boolean) => Promise<GameSettings | null>;
   incomingRequests: FriendRequest[];
   outgoingRequests: FriendRequest[];
+  isFriendRequestsLoading: boolean;
+  refreshFriendRequests: (force?: boolean) => Promise<void>;
   activeToast: GameEvent | null;
   userPoints: number;
   freezeStreak: () => boolean;
@@ -107,9 +133,12 @@ export type GamificationContextValue = {
     target: SendFriendRequestTarget
   ) => Promise<{ success: boolean; message: string }>;
   acceptFriendRequest: (friendId: string) => void;
-  respondFriendRequest: (requestId: string, action: 'ACCEPT' | 'DECLINE') => void;
-  cancelFriendRequest: (requestId: string) => void;
-  unfriend: (friendId: string) => void;
+  respondFriendRequest: (
+    requestId: string,
+    action: 'ACCEPT' | 'DECLINE'
+  ) => Promise<{ success: boolean; message: string }>;
+  cancelFriendRequest: (requestId: string) => Promise<{ success: boolean; message: string }>;
+  unfriend: (friendId: string) => Promise<{ success: boolean; message: string }>;
   toggleSharingPrivacy: () => void;
   updateGameSettings: (newSettings: Partial<GameSettings>) => void;
   getLeaderboard: (metric: LeaderboardMetric) => LeaderboardEntry[];
@@ -137,6 +166,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const [badges, setBadges] = useState<Badge[]>(createInitialBadges);
   const [challenges, setChallenges] = useState<Challenge[]>(createInitialChallenges);
   const [friends, setFriends] = useState<Friend[]>(IS_DEMO_MODE ? INITIAL_FRIENDS : []);
+  const [isFriendsLoading, setIsFriendsLoading] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(createInitialGameSettings);
   const [isGameSettingsLoading, setIsGameSettingsLoading] = useState(false);
   const [gameSettingsError, setGameSettingsError] = useState<string | null>(null);
@@ -146,6 +176,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const [outgoingRequests, setOutgoingRequests] = useState<FriendRequest[]>(
     IS_DEMO_MODE ? INITIAL_OUTGOING_REQUESTS : []
   );
+  const [isFriendRequestsLoading, setIsFriendRequestsLoading] = useState(false);
   const [activeToast, setActiveToast] = useState<GameEvent | null>(null);
 
   const isSharingPrivacy = gameSettings.sharePoints || gameSettings.shareStreak;
@@ -179,6 +210,10 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const inFlightStreakRef = useRef<Promise<StreakInfo | null> | null>(null);
   const lastGameSettingsFetchRef = useRef<number>(0);
   const inFlightGameSettingsRef = useRef<Promise<GameSettings | null> | null>(null);
+  const lastFriendRequestsFetchRef = useRef<number>(0);
+  const inFlightFriendRequestsRef = useRef<Promise<void> | null>(null);
+  const lastFriendsFetchRef = useRef<number>(0);
+  const inFlightFriendsRef = useRef<Promise<void> | null>(null);
 
   const refreshStreak = useCallback(async (): Promise<StreakInfo | null> => {
     if (IS_DEMO_MODE) {
@@ -283,6 +318,127 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     return promise;
   }, []);
 
+  const refreshFriendRequests = useCallback(async (force = false): Promise<void> => {
+    if (IS_DEMO_MODE) {
+      return;
+    }
+    if (inFlightFriendRequestsRef.current) {
+      return inFlightFriendRequestsRef.current;
+    }
+    if (!force && Date.now() - lastFriendRequestsFetchRef.current < 5000) {
+      return;
+    }
+
+    const promise = (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          return;
+        }
+        setIsFriendRequestsLoading(true);
+        const [incomingRaw, outgoingRaw] = await Promise.all([
+          getFriendRequestsApi('incoming'),
+          getFriendRequestsApi('outgoing'),
+        ]);
+
+        const mapRequest = (
+          item: FriendRequestApiResponse,
+          direction: 'incoming' | 'outgoing'
+        ): FriendRequest => {
+          const otherUser = direction === 'incoming' ? item.requester : item.addressee;
+          return {
+            id: item.id,
+            user: {
+              id: otherUser.id,
+              displayName: otherUser.displayName,
+              avatarUrl: otherUser.avatarUrl ?? undefined,
+            },
+            status: item.status,
+            createdAt: formatRequestTimestamp(item.createdAt),
+          };
+        };
+
+        setIncomingRequests(
+          (Array.isArray(incomingRaw) ? incomingRaw : [])
+            .filter((r) => r.status === 'PENDING')
+            .map((r) => mapRequest(r, 'incoming'))
+        );
+        setOutgoingRequests(
+          (Array.isArray(outgoingRaw) ? outgoingRaw : [])
+            .filter((r) => r.status === 'PENDING')
+            .map((r) => mapRequest(r, 'outgoing'))
+        );
+        lastFriendRequestsFetchRef.current = Date.now();
+      } catch (err) {
+        console.warn('[GamificationProvider] getFriendRequests failed (offline fallback active):', err);
+      } finally {
+        setIsFriendRequestsLoading(false);
+        inFlightFriendRequestsRef.current = null;
+      }
+    })();
+
+    inFlightFriendRequestsRef.current = promise;
+    return promise;
+  }, []);
+
+  const refreshFriends = useCallback(async (force = false): Promise<void> => {
+    if (IS_DEMO_MODE) {
+      return;
+    }
+    if (inFlightFriendsRef.current) {
+      return inFlightFriendsRef.current;
+    }
+    if (!force && Date.now() - lastFriendsFetchRef.current < 5000) {
+      return;
+    }
+
+    const promise = (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          return;
+        }
+        setIsFriendsLoading(true);
+        const raw = await getFriendsApi();
+        const items = Array.isArray(raw)
+          ? raw
+          : Array.isArray(raw?.items)
+          ? raw.items
+          : [];
+        const mapped: Friend[] = items.map((item: FriendApiItem) => {
+          const userObj = item.user;
+          const id = userObj?.id ?? item.id;
+          const displayName = userObj?.displayName ?? item.displayName ?? item.name ?? 'Người dùng Kallo';
+          const avatarUrl = (userObj?.avatarUrl ?? item.avatarUrl) || undefined;
+          const sinceRaw = item.since ?? item.friendsSince ?? item.createdAt;
+          return {
+            id,
+            name: displayName,
+            username: item.username ?? displayName.toLowerCase().replace(/\s+/g, '_'),
+            avatarGlyph: '😊',
+            avatarUrl,
+            streak: item.streak ?? item.currentStreak ?? 0,
+            challengeScore: item.challengeScore ?? item.points ?? 0,
+            weeklySteps: item.weeklySteps ?? 0,
+            isSharing: item.isSharing ?? (item.sharePoints !== false || item.shareStreak !== false),
+            status: 'friend',
+            since: sinceRaw ? formatRequestTimestamp(sinceRaw).replace(/^Gửi\s*/, '') : undefined,
+          };
+        });
+        setFriends(mapped);
+        lastFriendsFetchRef.current = Date.now();
+      } catch (err) {
+        console.warn('[GamificationProvider] getFriends failed (offline fallback active):', err);
+      } finally {
+        setIsFriendsLoading(false);
+        inFlightFriendsRef.current = null;
+      }
+    })();
+
+    inFlightFriendsRef.current = promise;
+    return promise;
+  }, []);
+
   // Restore cache
   useEffect(() => {
     let active = true;
@@ -302,6 +458,10 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     inFlightStreakRef.current = null;
     lastGameSettingsFetchRef.current = 0;
     inFlightGameSettingsRef.current = null;
+    lastFriendRequestsFetchRef.current = 0;
+    inFlightFriendRequestsRef.current = null;
+    lastFriendsFetchRef.current = 0;
+    inFlightFriendsRef.current = null;
 
     if (!storageKey) {
       return () => {
@@ -347,13 +507,23 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     };
   }, [storageKey]);
 
-  // Fetch streak & game settings once cache is ready and user is signed in
+  // Fetch streak, game settings, friend requests & friends list once cache is ready and user is signed in
   useEffect(() => {
     if (isReady && (!auth || auth.status === 'signedIn')) {
       void refreshStreak();
       void refreshGameSettings();
+      void refreshFriendRequests();
+      void refreshFriends();
     }
-  }, [isReady, auth?.status, activeUserId, refreshStreak, refreshGameSettings]);
+  }, [
+    isReady,
+    auth?.status,
+    activeUserId,
+    refreshStreak,
+    refreshGameSettings,
+    refreshFriendRequests,
+    refreshFriends,
+  ]);
 
   // Save changes
   useEffect(() => {
@@ -564,9 +734,29 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   }, []);
 
   const respondFriendRequest = useCallback(
-    (requestId: string, action: 'ACCEPT' | 'DECLINE') => {
+    async (
+      requestId: string,
+      action: 'ACCEPT' | 'DECLINE'
+    ): Promise<{ success: boolean; message: string }> => {
       const req = incomingRequests.find((r) => r.id === requestId);
-      if (!req) return;
+      if (!req) {
+        return { success: false, message: 'Không tìm thấy lời mời kết bạn' };
+      }
+
+      if (!IS_DEMO_MODE) {
+        try {
+          await respondFriendRequestApi(requestId, action);
+        } catch (err) {
+          return {
+            success: false,
+            message: getFriendApiErrorMessage(
+              err,
+              action === 'ACCEPT' ? 'chấp nhận lời mời' : 'từ chối lời mời'
+            ),
+          };
+        }
+      }
+
       setIncomingRequests((prev) => prev.filter((r) => r.id !== requestId));
       if (action === 'ACCEPT') {
         const newFriend: Friend = {
@@ -575,32 +765,68 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
           username: req.user.displayName.toLowerCase().replace(/\s+/g, '_'),
           avatarGlyph: '😊',
           avatarUrl: req.user.avatarUrl,
-          streak: 3,
-          challengeScore: 120,
-          weeklySteps: 25000,
+          streak: 0,
+          challengeScore: 0,
+          weeklySteps: 0,
           isSharing: true,
           status: 'friend',
           since: 'Hôm nay',
         };
-        setFriends((prev) => [...prev, newFriend]);
-        triggerGameEvent({
-          type: 'FRIEND_REQUEST_ACCEPTED',
-          version: 1,
-          ts: new Date().toISOString(),
-          payload: { user: req.user },
-        });
+        setFriends((prev) =>
+          prev.some((f) => f.id === newFriend.id) ? prev : [...prev, newFriend]
+        );
+        return {
+          success: true,
+          message: `Bạn và ${req.user.displayName} đã trở thành bạn bè!`,
+        };
       }
+
+      return { success: true, message: 'Đã từ chối lời mời kết bạn' };
     },
     [incomingRequests, triggerGameEvent]
   );
 
-  const cancelFriendRequest = useCallback((requestId: string) => {
-    setOutgoingRequests((prev) => prev.filter((r) => r.id !== requestId));
-  }, []);
+  const cancelFriendRequest = useCallback(
+    async (requestId: string): Promise<{ success: boolean; message: string }> => {
+      if (!requestId) {
+        return { success: false, message: 'Thiếu mã lời mời kết bạn' };
+      }
+      if (!IS_DEMO_MODE) {
+        try {
+          await cancelFriendRequestApi(requestId);
+        } catch (err) {
+          return {
+            success: false,
+            message: getFriendApiErrorMessage(err, 'huỷ lời mời kết bạn'),
+          };
+        }
+      }
+      setOutgoingRequests((prev) => prev.filter((r) => r.id !== requestId));
+      return { success: true, message: 'Đã huỷ lời mời kết bạn' };
+    },
+    []
+  );
 
-  const unfriend = useCallback((friendId: string) => {
-    setFriends((prev) => prev.filter((f) => f.id !== friendId));
-  }, []);
+  const unfriend = useCallback(
+    async (friendId: string): Promise<{ success: boolean; message: string }> => {
+      if (!friendId) {
+        return { success: false, message: 'Thiếu thông tin bạn bè' };
+      }
+      if (!IS_DEMO_MODE) {
+        try {
+          await unfriendApi(friendId);
+        } catch (err) {
+          return {
+            success: false,
+            message: getFriendApiErrorMessage(err, 'hủy kết bạn'),
+          };
+        }
+      }
+      setFriends((prev) => prev.filter((f) => f.id !== friendId));
+      return { success: true, message: 'Đã hủy kết bạn' };
+    },
+    []
+  );
 
   const toggleSharingPrivacy = useCallback(() => {
     setGameSettings((prev) => ({
@@ -679,6 +905,8 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     badges,
     challenges,
     friends,
+    isFriendsLoading,
+    refreshFriends,
     isSharingPrivacy,
     gameSettings,
     isGameSettingsLoading,
@@ -686,6 +914,8 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     refreshGameSettings,
     incomingRequests,
     outgoingRequests,
+    isFriendRequestsLoading,
+    refreshFriendRequests,
     activeToast,
     userPoints,
     freezeStreak,

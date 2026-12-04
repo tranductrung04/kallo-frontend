@@ -1,14 +1,16 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppText, useAlert } from '@/components/common';
+import { AppText, useAlert, useToast } from '@/components/common';
 import {
   BadgeCheckIcon,
   CheckCheckIcon,
@@ -33,20 +35,34 @@ export function FriendRequestsScreen({ navigation }: Props) {
   const {
     incomingRequests,
     outgoingRequests,
+    isFriendRequestsLoading,
+    refreshFriendRequests,
     respondFriendRequest,
     cancelFriendRequest,
   } = useGamification();
   const { showConfirm, showAlert } = useAlert();
+  const toast = useToast();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshFriendRequests();
+    }, [refreshFriendRequests])
+  );
 
   const [activeTab, setActiveTab] = useState<'received' | 'sent'>('received');
   const [acceptedIds, setAcceptedIds] = useState<Record<string, string>>({});
 
-  const handleAccept = (req: FriendRequest) => {
-    respondFriendRequest(req.id, 'ACCEPT');
-    setAcceptedIds((prev) => ({
-      ...prev,
-      [req.id]: req.user.displayName,
-    }));
+  const handleAccept = async (req: FriendRequest) => {
+    const res = await respondFriendRequest(req.id, 'ACCEPT');
+    if (res.success) {
+      setAcceptedIds((prev) => ({
+        ...prev,
+        [req.id]: req.user.displayName,
+      }));
+      toast.success(res.message, { title: 'Đã kết bạn' });
+    } else {
+      toast.error(res.message, { title: 'Không thể chấp nhận' });
+    }
   };
 
   const handleDecline = (req: FriendRequest) => {
@@ -56,7 +72,16 @@ export function FriendRequestsScreen({ navigation }: Props) {
       confirmText: 'Từ chối',
       cancelText: 'Hủy',
       destructive: true,
-      onConfirm: () => respondFriendRequest(req.id, 'DECLINE'),
+      onConfirm: async () => {
+        const res = await respondFriendRequest(req.id, 'DECLINE');
+        if (!res.success) {
+          showAlert({
+            variant: 'warning',
+            title: 'Không thể từ chối',
+            message: res.message,
+          });
+        }
+      },
     });
   };
 
@@ -67,7 +92,16 @@ export function FriendRequestsScreen({ navigation }: Props) {
       confirmText: 'Huỷ lời mời',
       cancelText: 'Quay lại',
       destructive: true,
-      onConfirm: () => cancelFriendRequest(req.id),
+      onConfirm: async () => {
+        const res = await cancelFriendRequest(req.id);
+        if (!res.success) {
+          showAlert({
+            variant: 'warning',
+            title: 'Không thể huỷ lời mời',
+            message: res.message,
+          });
+        }
+      },
     });
   };
 
@@ -93,7 +127,20 @@ export function FriendRequestsScreen({ navigation }: Props) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isFriendRequestsLoading}
+            onRefresh={() => {
+              void refreshFriendRequests(true);
+            }}
+            tintColor={c.brandPrimary}
+            colors={[c.brandPrimary]}
+          />
+        }
+      >
         {/* ── Segmented Tab Control ───────────────────────────────────── */}
         <View style={[styles.segmentedTabBar, { backgroundColor: c.surfaceHigh }]}>
           <TouchableOpacity
@@ -169,9 +216,7 @@ export function FriendRequestsScreen({ navigation }: Props) {
             {/* Stream of Incoming Requests */}
             {incomingRequests.length === 0 ? (
               <View style={[styles.emptyContainer, { backgroundColor: c.surfaceMid }]}>
-                <View style={[styles.emptyIconCircle, { backgroundColor: c.brandSoftTint }]}>
-                  <CheckCheckIcon size={26} color={c.brandPrimary} />
-                </View>
+                <CheckCheckIcon size={32} color={c.textSecondary} />
                 <AppText variant="headlineSm" color={c.textPrimary} style={styles.boldText}>
                   Đã xong tất cả!
                 </AppText>
@@ -291,62 +336,6 @@ export function FriendRequestsScreen({ navigation }: Props) {
                 })}
               </View>
             )}
-
-            {/* Sent Requests Preview Container (Below incoming) */}
-            {outgoingRequests.length > 0 && (
-              <View style={[styles.sentPreviewBox, { backgroundColor: c.surfaceMuted }]}>
-                <View style={styles.sentHeaderRow}>
-                  <View style={styles.sentHeaderLeft}>
-                    <MailInboxIcon size={18} color={c.textSecondary} />
-                    <AppText variant="labelMd" color={c.textPrimary} style={styles.boldText}>
-                      Lời mời bạn đã gửi
-                    </AppText>
-                  </View>
-                  <View style={[styles.sentCountPill, { backgroundColor: c.surfaceHigh }]}>
-                    <AppText variant="labelSm" color={c.textSecondary} style={styles.boldText}>
-                      {outgoingRequests.length}
-                    </AppText>
-                  </View>
-                </View>
-
-                {outgoingRequests.map((outReq) => (
-                  <View
-                    key={outReq.id}
-                    style={[styles.sentItemCard, { backgroundColor: c.surfaceMid }]}
-                  >
-                    <View style={styles.sentItemLeft}>
-                      {outReq.user.avatarUrl ? (
-                        <Image source={{ uri: outReq.user.avatarUrl }} style={styles.sentAvatar} />
-                      ) : (
-                        <View style={[styles.sentAvatarFallback, { backgroundColor: c.brandSoftTint }]}>
-                          <UserSingleIcon size={18} color={c.brandPrimary} />
-                        </View>
-                      )}
-                      <View style={styles.sentTextCol}>
-                        <AppText variant="labelLg" color={c.textPrimary} style={styles.boldText}>
-                          {outReq.user.displayName}
-                        </AppText>
-                        <View style={styles.waitingDotRow}>
-                          <View style={[styles.waitingDot, { backgroundColor: c.brandSecondary }]} />
-                          <AppText variant="bodySm" color={c.textSecondary}>
-                            Đang chờ phản hồi
-                          </AppText>
-                        </View>
-                      </View>
-                    </View>
-
-                    <TouchableOpacity
-                      onPress={() => handleCancelOutgoing(outReq)}
-                      hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                    >
-                      <AppText variant="labelMd" color={c.danger} style={styles.boldText}>
-                        Huỷ lời mời
-                      </AppText>
-                    </TouchableOpacity>
-                  </View>
-                ))}
-              </View>
-            )}
           </View>
         )}
 
@@ -414,7 +403,6 @@ export function FriendRequestsScreen({ navigation }: Props) {
 
         {/* ── Security & Privacy Footer Note ──────────────────────────── */}
         <View style={styles.footerNoteWrap}>
-          <ShieldSecurityIcon size={16} color={c.brandPrimary} />
           <AppText variant="bodySm" color={c.textSecondary} align="center" style={styles.footerNoteText}>
             Lời mời kết bạn sẽ tự động hết hạn sau 14 ngày nếu không được chấp nhận
           </AppText>

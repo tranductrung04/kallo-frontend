@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
+import { AppButton, AppCard, AppText, useAlert, useToast } from '@/components/common';
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -43,6 +43,7 @@ export function FriendSearchScreen({ navigation }: Props) {
     incomingRequests,
   } = useGamification();
   const { showAlert } = useAlert();
+  const toast = useToast();
 
   useFocusEffect(
     useCallback(() => {
@@ -155,20 +156,34 @@ export function FriendSearchScreen({ navigation }: Props) {
     }
   };
 
-  const handleAcceptIncoming = (user: UserSearchResult) => {
-    const req = incomingRequests.find((r) => r.user.displayName === user.displayName);
-    if (req) {
-      respondFriendRequest(req.id, 'ACCEPT');
+  const handleAcceptIncoming = async (user: UserSearchResult) => {
+    const req = incomingRequests.find(
+      (r) => r.user.id === user.id || r.user.displayName === user.displayName
+    );
+    if (!req) {
       showAlert({
-        variant: 'success',
-        title: 'Đã kết bạn',
-        message: `Bạn và ${user.displayName} đã trở thành bạn bè!`,
+        variant: 'warning',
+        title: 'Thông báo',
+        message: 'Không tìm thấy lời mời kết bạn, vui lòng thử lại.',
       });
-      setResults((prev) =>
-        prev.map((u) =>
-          u.id === user.id ? { ...u, relationship: 'FRIENDS' } : u
-        )
-      );
+      return;
+    }
+
+    setSendingUserId(user.id);
+    try {
+      const res = await respondFriendRequest(req.id, 'ACCEPT');
+      if (res.success) {
+        toast.success(res.message, { title: 'Đã kết bạn' });
+        setResults((prev) =>
+          prev.map((u) =>
+            u.id === user.id ? { ...u, relationship: 'FRIENDS' } : u
+          )
+        );
+      } else {
+        toast.error(res.message, { title: 'Không thể chấp nhận' });
+      }
+    } finally {
+      setSendingUserId(null);
     }
   };
 
@@ -220,9 +235,12 @@ export function FriendSearchScreen({ navigation }: Props) {
             </View>
           ) : item.relationship === 'PENDING_IN' ? (
             <AppButton
-              label="Chấp nhận"
+              label={sendingUserId === item.id ? 'Đang xử lý...' : 'Chấp nhận'}
               variant="primary"
-              onPress={() => handleAcceptIncoming(item)}
+              disabled={Boolean(sendingUserId)}
+              onPress={() => {
+                void handleAcceptIncoming(item);
+              }}
             />
           ) : (
             <AppButton

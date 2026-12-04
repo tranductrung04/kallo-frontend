@@ -57,6 +57,77 @@ export function sendFriendRequestApi(
     .then(unwrap);
 }
 
+export function getFriendRequestsApi(
+  direction: 'incoming' | 'outgoing'
+): Promise<FriendRequestApiResponse[]> {
+  return api
+    .get<ApiEnvelope<FriendRequestApiResponse[]>>('/friends/requests', {
+      params: { direction },
+    })
+    .then(unwrap);
+}
+
+export function cancelFriendRequestApi(requestId: string): Promise<void> {
+  return api
+    .delete(`/friends/requests/${encodeURIComponent(requestId)}`)
+    .then(() => undefined);
+}
+
+export function respondFriendRequestApi(
+  requestId: string,
+  action: 'ACCEPT' | 'DECLINE'
+): Promise<FriendRequestApiResponse | void> {
+  return api
+    .put<ApiEnvelope<FriendRequestApiResponse>>(
+      `/friends/requests/${encodeURIComponent(requestId)}`,
+      { action }
+    )
+    .then(unwrap);
+}
+
+export type FriendApiItem = {
+  id: string;
+  displayName?: string;
+  name?: string;
+  username?: string;
+  avatarUrl?: string | null;
+  streak?: number;
+  currentStreak?: number;
+  challengeScore?: number;
+  points?: number;
+  weeklySteps?: number;
+  isSharing?: boolean;
+  shareStreak?: boolean;
+  sharePoints?: boolean;
+  since?: string;
+  friendsSince?: string;
+  createdAt?: string;
+  user?: {
+    id: string;
+    displayName?: string;
+    avatarUrl?: string | null;
+  };
+};
+
+export type FriendPageResponse = {
+  items: FriendApiItem[];
+  page: number;
+  size: number;
+  hasNext: boolean;
+};
+
+export function getFriendsApi(): Promise<FriendPageResponse | FriendApiItem[]> {
+  return api
+    .get<ApiEnvelope<FriendPageResponse | FriendApiItem[]>>('/friends')
+    .then(unwrap);
+}
+
+export function unfriendApi(friendUserId: string): Promise<void> {
+  return api
+    .delete(`/friends/${encodeURIComponent(friendUserId)}`)
+    .then(() => undefined);
+}
+
 function formatGamificationApiError(error: unknown, resourceLabel: string): string {
   if (!axios.isAxiosError(error)) {
     return error instanceof Error ? error.message : `Có lỗi xảy ra khi lấy dữ liệu ${resourceLabel}.`;
