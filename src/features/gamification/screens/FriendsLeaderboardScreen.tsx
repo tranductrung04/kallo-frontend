@@ -359,7 +359,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   Giữ lửa chuỗi ngày mỗi ngày
                 </AppText>
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
-                  Hoàn thành mục tiêu trước 23:59 mỗi ngày
+                  Ghi nhận ít nhất 1 bữa ăn trước 23:59 mỗi ngày
                 </AppText>
               </View>
             </View>
@@ -822,7 +822,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                         : metric === 'streak'
                           ? streak.todayCompleted
                             ? 'Hôm nay bạn đã hoàn thành chuỗi ngày'
-                            : 'Đạt mục tiêu hôm nay (≥2 bữa, ±10% calo) để giữ chuỗi'
+                            : 'Ghi nhận ít nhất 1 bữa ăn hôm nay để giữ chuỗi'
                           : 'Mời thêm bạn bè để cùng thi đua'}
                 </AppText>
               </View>
@@ -864,7 +864,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   ) : streak.todayCompleted ? (
                     'Hôm nay bạn đã giữ vững chuỗi ngày!'
                   ) : (
-                    'Hoàn thành mục tiêu hôm nay để giữ chuỗi'
+                    'Ghi nhận ít nhất 1 bữa ăn hôm nay để giữ chuỗi'
                   )}
                 </AppText>
               </View>

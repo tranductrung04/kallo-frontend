@@ -182,6 +182,75 @@ function decodeBase64UrlToString(input: string): string | null {
 }
 
 /**
+ * Mã hoá chuỗi UTF-16 JS sang `Uint8Array` UTF-8 thuần JS (giữ nguyên byte `0x00`
+ * để tránh cắt chuỗi NUL khi đi qua cầu JNI/JSI của React Native Android).
+ */
+export function encodeUtf8ToBytes(text: string): Uint8Array {
+  const bytes: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    let codePoint = text.charCodeAt(i);
+    if (codePoint >= 0xd800 && codePoint <= 0xdbff && i + 1 < text.length) {
+      const low = text.charCodeAt(i + 1);
+      if (low >= 0xdc00 && low <= 0xdfff) {
+        codePoint = 0x10000 + ((codePoint - 0xd800) << 10) + (low - 0xdc00);
+        i++;
+      }
+    }
+    if (codePoint < 0x80) {
+      bytes.push(codePoint);
+    } else if (codePoint < 0x800) {
+      bytes.push(0xc0 | (codePoint >> 6), 0x80 | (codePoint & 0x3f));
+    } else if (codePoint < 0x10000) {
+      bytes.push(
+        0xe0 | (codePoint >> 12),
+        0x80 | ((codePoint >> 6) & 0x3f),
+        0x80 | (codePoint & 0x3f)
+      );
+    } else {
+      bytes.push(
+        0xf0 | (codePoint >> 18),
+        0x80 | ((codePoint >> 12) & 0x3f),
+        0x80 | ((codePoint >> 6) & 0x3f),
+        0x80 | (codePoint & 0x3f)
+      );
+    }
+  }
+  return new Uint8Array(bytes);
+}
+
+/**
+ * Giải mã `Uint8Array` UTF-8 sang chuỗi JS thuần (hỗ trợ tiếng Việt & emoji).
+ */
+export function decodeUtf8FromBytes(bytes: Uint8Array): string {
+  let out = '';
+  let i = 0;
+  while (i < bytes.length) {
+    const b1 = bytes[i++];
+    if (b1 < 0x80) {
+      out += String.fromCharCode(b1);
+    } else if ((b1 & 0xe0) === 0xc0 && i < bytes.length) {
+      const b2 = bytes[i++];
+      out += String.fromCharCode(((b1 & 0x1f) << 6) | (b2 & 0x3f));
+    } else if ((b1 & 0xf0) === 0xe0 && i + 1 < bytes.length) {
+      const b2 = bytes[i++];
+      const b3 = bytes[i++];
+      out += String.fromCharCode(((b1 & 0x0f) << 12) | ((b2 & 0x3f) << 6) | (b3 & 0x3f));
+    } else if ((b1 & 0xf8) === 0xf0 && i + 2 < bytes.length) {
+      const b2 = bytes[i++];
+      const b3 = bytes[i++];
+      const b4 = bytes[i++];
+      let cp =
+        ((b1 & 0x07) << 18) | ((b2 & 0x3f) << 12) | ((b3 & 0x3f) << 6) | (b4 & 0x3f);
+      cp -= 0x10000;
+      out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    } else {
+      out += '\ufffd';
+    }
+  }
+  return out;
+}
+
+/**
  * Đọc `exp` (ms) từ JWT access token mà không phụ thuộc `Buffer` hay `atob`.
  */
 export function decodeJwtExpMs(token: string): number | null {

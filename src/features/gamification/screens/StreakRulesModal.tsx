@@ -69,10 +69,10 @@ export function StreakRulesContent({ onClose }: StreakRulesContentProps) {
         <AppText style={styles.sectionHeading} color={c.textPrimary}>Chuỗi ngày là gì?</AppText>
 
         <AppText style={styles.bodyParagraph} color={c.textSecondary}>
-          Chuỗi ngày là số ngày liên tiếp bạn hoàn thành mục tiêu dinh dưỡng hằng ngày trên Kallo.
+          Chuỗi ngày là số ngày liên tiếp bạn ghi nhận bữa ăn hằng ngày trên Kallo.
         </AppText>
         <AppText style={styles.bodyParagraph} color={c.textSecondary}>
-          Hoàn thành mục tiêu đều đặn mỗi ngày → chuỗi tiếp tục tăng.
+          Ghi nhận ít nhất 1 bữa ăn mỗi ngày → chuỗi tiếp tục tăng.
         </AppText>
         <AppText style={styles.bodyParagraph} color={c.textSecondary}>
           Bỏ lỡ một ngày → chuỗi sẽ quay về 0 và bắt đầu lại từ đầu.
@@ -88,27 +88,20 @@ export function StreakRulesContent({ onClose }: StreakRulesContentProps) {
         <AppText style={styles.sectionHeading} color={c.textPrimary}>Làm sao để giữ chuỗi?</AppText>
 
         <AppText style={[styles.bodyParagraph, { marginBottom: 14 }]} color={c.textSecondary}>
-          Một ngày chỉ được tính vào chuỗi khi đạt đủ các điều kiện sau trước 23:59 (theo múi giờ của bạn):
+          Một ngày được tính vào chuỗi khi đạt điều kiện sau trước 23:59 (theo múi giờ của bạn):
         </AppText>
 
         <View style={styles.bulletItem}>
           <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
           <AppText style={styles.bulletText} color={c.textSecondary}>
-            Ghi nhận ít nhất 2 bữa ăn trong ngày hôm đó.
+            Ghi nhận ít nhất 1 bữa ăn trong ngày hôm đó.
           </AppText>
         </View>
 
         <View style={styles.bulletItem}>
           <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
           <AppText style={styles.bulletText} color={c.textSecondary}>
-            Tổng lượng calo trong ngày nằm trong biên độ ±10% so với mục tiêu calo hằng ngày.
-          </AppText>
-        </View>
-
-        <View style={styles.bulletItem}>
-          <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
-          <AppText style={styles.bulletText} color={c.textSecondary}>
-            Khi đạt đủ điều kiện của ngày hôm nay, chuỗi ngày sẽ tự động cập nhật trên trang chủ, Game Hub và Bảng xếp hạng.
+            Khi hoàn thành bữa ăn đầu tiên trong ngày, chuỗi ngày sẽ tự động cập nhật trên trang chủ, Game Hub và Bảng xếp hạng.
           </AppText>
         </View>
       </ScrollView>

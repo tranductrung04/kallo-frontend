@@ -1,4 +1,10 @@
-import { parseStompBuffer, serializeStompFrame, type StompFrame } from './stompFrame';
+import {
+  decodeUtf8FromBytes,
+  encodeUtf8ToBytes,
+  parseStompBuffer,
+  serializeStompFrame,
+  type StompFrame,
+} from './stompFrame';
 
 export type RealtimeConnectionStatus = 'disconnected' | 'connecting' | 'connected';
 
@@ -9,6 +15,9 @@ export type StompSubscription = {
 
 export type StompClientOptions = {
   url: string;
+  headers?: Record<string, string>;
+  forceBinaryFrames?: boolean;
+  appendMissingNullOnIncoming?: boolean;
   getToken: (forceRefresh: boolean) => Promise<string | null>;
   subscriptions: StompSubscription[];
   onStatusChange?: (status: RealtimeConnectionStatus) => void;
@@ -18,8 +27,9 @@ export type StompClientOptions = {
 };
 
 const HEARTBEAT_MS = 10_000;
-const BASE_RECONNECT_MS = 2_000;
-const MAX_RECONNECT_MS = 30_000;
+const STOMP_CONNECT_TIMEOUT_MS = 10_000;
+const BASE_RECONNECT_MS = 3_000;
+const MAX_RECONNECT_MS = 60_000;
 
 function extractHostHeader(wsUrl: string): string {
   const match = wsUrl.match(/^wss?:\/\/([^/:?#]+)/i);
@@ -39,12 +49,10 @@ function parseHeartbeatHeader(raw?: string): { serverOutgoingMs: number; serverI
 function coerceMessageDataToString(data: unknown): string {
   if (typeof data === 'string') return data;
   if (data instanceof ArrayBuffer) {
-    const view = new Uint8Array(data);
-    let out = '';
-    for (let i = 0; i < view.length; i++) {
-      out += String.fromCharCode(view[i]);
-    }
-    return out;
+    return decodeUtf8FromBytes(new Uint8Array(data));
+  }
+  if (ArrayBuffer.isView(data)) {
+    return decodeUtf8FromBytes(new Uint8Array(data.buffer, data.byteOffset, data.byteLength));
   }
   return '';
 }
@@ -64,6 +72,7 @@ export class StompRealtimeClient {
   private forceRefreshNext = false;
   private reconnectAttempt = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+  private stompConnectTimer: ReturnType<typeof setTimeout> | null = null;
   private outgoingHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private incomingWatchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastReceivedAt = 0;
@@ -88,6 +97,7 @@ export class StompRealtimeClient {
     this.manualStop = true;
     this.running = false;
     this.clearReconnectTimer();
+    this.clearStompConnectTimer();
     this.clearHeartbeatTimers();
     this.buffer = '';
 
@@ -97,7 +107,10 @@ export class StompRealtimeClient {
     if (activeSocket) {
       if (this.stompConnected && activeSocket.readyState === 1) {
         try {
-          activeSocket.send(serializeStompFrame('DISCONNECT', { receipt: 'disconnect-0' }));
+          this.sendRaw(
+            activeSocket,
+            serializeStompFrame('DISCONNECT', { receipt: 'disconnect-0' })
+          );
         } catch {
           // Ignore send errors while tearing down
         }
@@ -129,6 +142,21 @@ export class StompRealtimeClient {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
+  }
+
+  private clearStompConnectTimer(): void {
+    if (this.stompConnectTimer !== null) {
+      clearTimeout(this.stompConnectTimer);
+      this.stompConnectTimer = null;
+    }
+  }
+
+  private sendRaw(ws: WebSocket, payload: string): void {
+    if (this.options.forceBinaryFrames) {
+      ws.send(encodeUtf8ToBytes(payload));
+      return;
+    }
+    ws.send(payload);
   }
 
   private clearHeartbeatTimers(): void {
@@ -169,7 +197,17 @@ export class StompRealtimeClient {
     const WebSocketCtor = this.options.WebSocketImpl ?? WebSocket;
     let ws: WebSocket;
     try {
-      ws = new WebSocketCtor(this.options.url, ['v12.stomp', 'v11.stomp']);
+      const hasCustomHeaders =
+        Boolean(this.options.headers) && Object.keys(this.options.headers ?? {}).length > 0;
+      ws = hasCustomHeaders
+        ? new (WebSocketCtor as unknown as new (
+            url: string,
+            protocols: string[],
+            options: { headers: Record<string, string> }
+          ) => WebSocket)(this.options.url, ['v12.stomp', 'v11.stomp'], {
+            headers: this.options.headers!,
+          })
+        : new WebSocketCtor(this.options.url, ['v12.stomp', 'v11.stomp']);
     } catch (err) {
       this.options.onError?.(err instanceof Error ? err.message : 'Không thể khởi tạo WebSocket');
       this.setStatus('disconnected');
@@ -181,11 +219,14 @@ export class StompRealtimeClient {
     this.buffer = '';
     this.stompConnected = false;
     this.lastReceivedAt = Date.now();
+    let hadSocketError = false;
+    let lastErrorMessage = '';
 
     ws.onopen = () => {
       if (this.socket !== ws || !this.running || this.manualStop) return;
       try {
-        ws.send(
+        this.sendRaw(
+          ws,
           serializeStompFrame('CONNECT', {
             'accept-version': '1.2,1.1',
             host: extractHostHeader(this.options.url),
@@ -193,6 +234,17 @@ export class StompRealtimeClient {
             Authorization: `Bearer ${token}`,
           })
         );
+        this.clearStompConnectTimer();
+        this.stompConnectTimer = setTimeout(() => {
+          this.stompConnectTimer = null;
+          if (this.socket !== ws || this.stompConnected || !this.running || this.manualStop) return;
+          this.options.onError?.('STOMP CONNECTED timeout');
+          try {
+            ws.close();
+          } catch {
+            // ignore
+          }
+        }, STOMP_CONNECT_TIMEOUT_MS);
       } catch (err) {
         this.options.onError?.(
           err instanceof Error ? err.message : 'Không thể gửi khung STOMP CONNECT'
@@ -208,8 +260,16 @@ export class StompRealtimeClient {
     ws.onmessage = (event: { data?: unknown }) => {
       if (this.socket !== ws || !this.running || this.manualStop) return;
       this.lastReceivedAt = Date.now();
-      const chunk = coerceMessageDataToString(event.data);
+      let chunk = coerceMessageDataToString(event.data);
       if (!chunk) return;
+
+      if (
+        this.options.appendMissingNullOnIncoming &&
+        !/^[\r\n]+$/.test(chunk) &&
+        !chunk.endsWith('\0')
+      ) {
+        chunk = `${chunk}\0`;
+      }
 
       const { frames, remainder } = parseStompBuffer(this.buffer + chunk);
       this.buffer = remainder;
@@ -219,32 +279,48 @@ export class StompRealtimeClient {
       }
     };
 
-    ws.onerror = () => {
+    ws.onerror = (event: { message?: string }) => {
       if (this.socket !== ws || !this.running || this.manualStop) return;
-      this.options.onError?.('Lỗi kết nối WebSocket');
+      hadSocketError = true;
+      if (typeof event?.message === 'string' && event.message.trim()) {
+        lastErrorMessage = event.message.trim();
+      }
     };
 
-    ws.onclose = (event: { code?: number }) => {
+    ws.onclose = (event: { code?: number; reason?: string }) => {
       if (this.socket !== ws) return;
       this.socket = null;
       this.stompConnected = false;
+      this.clearStompConnectTimer();
       this.clearHeartbeatTimers();
       this.setStatus('disconnected');
 
       if (!this.running || this.manualStop) return;
 
+      const code = event?.code;
+      const reason = (event?.reason || lastErrorMessage || '').trim();
+      if (hadSocketError || (code !== undefined && code !== 1000 && code !== 1001)) {
+        this.options.onError?.(
+          `WebSocket closed (code=${code ?? 'unknown'}, url=${this.options.url})${
+            reason ? `: ${reason}` : ''
+          }`
+        );
+      }
+
       // Backend đóng kết nối bằng CloseStatus.POLICY_VIOLATION (1008) khi token hết hạn hoặc bị evict
-      if (event?.code === 1008) {
+      if (code === 1008) {
         this.forceRefreshNext = true;
       }
 
-      this.scheduleReconnect();
+      const minDelayMs = /\b429\b|too many requests/i.test(reason) ? 30_000 : 0;
+      this.scheduleReconnect(minDelayMs);
     };
   }
 
   private handleFrame(ws: WebSocket, frame: StompFrame): void {
     if (frame.command === 'CONNECTED') {
       this.stompConnected = true;
+      this.clearStompConnectTimer();
       this.reconnectAttempt = 0;
 
       const { serverOutgoingMs, serverIncomingMs } = parseHeartbeatHeader(
@@ -259,7 +335,8 @@ export class StompRealtimeClient {
         this.subscriptionsById.set(subId, sub);
         this.subscriptionsByDest.set(sub.destination, sub);
         try {
-          ws.send(
+          this.sendRaw(
+            ws,
             serializeStompFrame('SUBSCRIBE', {
               id: subId,
               destination: sub.destination,
@@ -313,7 +390,7 @@ export class StompRealtimeClient {
       this.outgoingHeartbeatTimer = setInterval(() => {
         if (this.socket !== ws || !this.stompConnected || ws.readyState !== 1) return;
         try {
-          ws.send('\n');
+          this.sendRaw(ws, '\n');
         } catch {
           // ignore
         }
@@ -337,13 +414,13 @@ export class StompRealtimeClient {
     }
   }
 
-  private scheduleReconnect(): void {
+  private scheduleReconnect(minDelayMs = 0): void {
     if (!this.running || this.manualStop) return;
     if (this.reconnectTimer !== null) return;
 
     const base = Math.min(MAX_RECONNECT_MS, BASE_RECONNECT_MS * Math.pow(2, this.reconnectAttempt));
     const jitter = Math.round(base * 0.2 * Math.random());
-    const delay = Math.min(MAX_RECONNECT_MS, base + jitter);
+    const delay = Math.max(minDelayMs, Math.min(MAX_RECONNECT_MS, base + jitter));
     this.reconnectAttempt += 1;
 
     this.reconnectTimer = setTimeout(() => {

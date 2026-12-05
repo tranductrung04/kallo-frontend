@@ -68,8 +68,8 @@ export function StreakActionCardWidget({
         <View style={styles.actionCardRight}>
           <AppText style={styles.actionCardTitle}>
             {atRisk
-              ? 'Chuỗi của bạn sắp gián đoạn! Ghi đủ ≥ 2 bữa và đạt ±10% mục tiêu calo hôm nay để giữ chuỗi nhé.'
-              : 'Ghi đủ ít nhất 2 bữa và đạt ±10% mục tiêu calo hôm nay để bắt đầu chuỗi ngày của bạn!'}
+              ? 'Chuỗi của bạn sắp gián đoạn! Ghi nhận ít nhất 1 bữa ăn hôm nay trước 23:59 để giữ chuỗi nhé.'
+              : 'Ghi nhận ít nhất 1 bữa ăn hôm nay để bắt đầu chuỗi ngày của bạn!'}
           </AppText>
 
           <TouchableOpacity

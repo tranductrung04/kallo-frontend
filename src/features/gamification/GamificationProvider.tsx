@@ -860,8 +860,17 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
       }
     };
 
+    let lastLoggedError = '';
+    let repeatedErrorCount = 0;
+
     const client = new StompRealtimeClient({
       url: wsUrl,
+      forceBinaryFrames: Platform.OS !== 'web',
+      appendMissingNullOnIncoming: Platform.OS !== 'web',
+      headers:
+        Platform.OS !== 'web' && /ngrok/i.test(wsUrl)
+          ? { 'ngrok-skip-browser-warning': 'true' }
+          : undefined,
       getToken: async (forceRefresh) => {
         let token = await getAccessToken();
         if (forceRefresh || !token || isJwtExpiringSoon(token, 30_000)) {
@@ -877,6 +886,8 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         setRealtimeStatus(nextStatus);
       },
       onConnected: (isReconnect) => {
+        lastLoggedError = '';
+        repeatedErrorCount = 0;
         if (!isReconnect) return;
         const cb = refreshCallbacksRef.current;
         void cb.refreshLeaderboard('points', true);
@@ -886,7 +897,15 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         void cb.refreshFriendRequests(true);
       },
       onError: (message) => {
-        console.warn('[GamificationProvider] WebSocket error:', message);
+        if (message === lastLoggedError) {
+          repeatedErrorCount += 1;
+        } else {
+          lastLoggedError = message;
+          repeatedErrorCount = 0;
+        }
+        if (repeatedErrorCount % 5 === 0) {
+          console.warn('[GamificationProvider] WebSocket error:', message);
+        }
       },
       subscriptions: [
         {

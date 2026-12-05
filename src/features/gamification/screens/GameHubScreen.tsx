@@ -294,7 +294,7 @@ export function GameHubScreen({ navigation }: Props) {
                 {
                   backgroundColor:
                     realtimeStatus === 'connected'
-                      ? c.brandSecondary
+                      ? c.quickScanner
                       : realtimeStatus === 'connecting'
                         ? c.vipStreak
                         : c.textDisabled,
@@ -405,7 +405,7 @@ export function GameHubScreen({ navigation }: Props) {
                       <AppText
                         variant="labelLg"
                         color={isRank1 ? c.vipStreak : isUser ? c.brandPrimary : c.textPrimary}
-                        style={isRank1 || isUser ? styles.bold : styles.semiBold}
+                        style={[isRank1 || isUser ? styles.bold : styles.semiBold, { flexShrink: 0, marginLeft: 8 }]}
                       >
                         {entry.score.toLocaleString('vi-VN')} đ
                       </AppText>

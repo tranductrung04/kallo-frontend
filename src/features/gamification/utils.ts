@@ -12,16 +12,20 @@ import type {
   UserSearchResult,
 } from './types';
 
-// Rule per REQUIREMENT.md (line 453):
-// Daily goal achieved if >= 2 meals logged AND calories within +-10% of goal
+// Daily calorie goal achieved if >= 1 meal logged AND calories within +-10% of goal (DailyGoalPolicy.isMet)
 export function checkDailyGoalAchieved(
   mealsLoggedCount: number,
   caloriesIn: number,
   caloriesGoal: number
 ): boolean {
-  if (mealsLoggedCount < 2 || caloriesGoal <= 0) return false;
+  if (mealsLoggedCount < 1 || caloriesGoal <= 0) return false;
   const tolerance = caloriesGoal * 0.1;
   return Math.abs(caloriesIn - caloriesGoal) <= tolerance;
+}
+
+// Streak achieved if >= 1 meal logged on that day (DailyGoalPolicy.isStreakMet)
+export function checkStreakDayAchieved(mealsLoggedCount: number): boolean {
+  return mealsLoggedCount >= 1;
 }
 
 export interface BadgeVisualConfig {
