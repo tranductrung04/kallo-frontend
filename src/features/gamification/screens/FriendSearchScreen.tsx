@@ -12,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppButton, AppCard, AppText, useAlert, useToast } from '@/components/common';
+import { AppButton, AppCard, AppText, useToast } from '@/components/common';
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -43,7 +43,6 @@ export function FriendSearchScreen({ navigation }: Props) {
     respondFriendRequest,
     incomingRequests,
   } = useGamification();
-  const { showAlert } = useAlert();
   const toast = useToast();
 
   useFocusEffect(
@@ -135,11 +134,7 @@ export function FriendSearchScreen({ navigation }: Props) {
         displayName: user.displayName,
       });
       if (res.success) {
-        showAlert({
-          variant: 'success',
-          title: 'Thành công',
-          message: res.message,
-        });
+        toast.success(res.message, { title: 'Thành công' });
         // Update relationship in local list
         setResults((prev) =>
           prev.map((u) =>
@@ -147,11 +142,7 @@ export function FriendSearchScreen({ navigation }: Props) {
           )
         );
       } else {
-        showAlert({
-          variant: 'warning',
-          title: 'Thông báo',
-          message: res.message,
-        });
+        toast.warning(res.message, { title: 'Thông báo' });
       }
     } finally {
       setSendingUserId(null);
@@ -163,11 +154,7 @@ export function FriendSearchScreen({ navigation }: Props) {
       (r) => r.user.id === user.id || r.user.displayName === user.displayName
     );
     if (!req) {
-      showAlert({
-        variant: 'warning',
-        title: 'Thông báo',
-        message: 'Không tìm thấy lời mời kết bạn, vui lòng thử lại.',
-      });
+      toast.warning('Không tìm thấy lời mời kết bạn, vui lòng thử lại.', { title: 'Thông báo' });
       return;
     }
 

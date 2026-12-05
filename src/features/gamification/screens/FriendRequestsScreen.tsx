@@ -40,7 +40,7 @@ export function FriendRequestsScreen({ navigation }: Props) {
     respondFriendRequest,
     cancelFriendRequest,
   } = useGamification();
-  const { showConfirm, showAlert } = useAlert();
+  const { showConfirm } = useAlert();
   const toast = useToast();
 
   useFocusEffect(
@@ -74,12 +74,10 @@ export function FriendRequestsScreen({ navigation }: Props) {
       destructive: true,
       onConfirm: async () => {
         const res = await respondFriendRequest(req.id, 'DECLINE');
-        if (!res.success) {
-          showAlert({
-            variant: 'warning',
-            title: 'Không thể từ chối',
-            message: res.message,
-          });
+        if (res.success) {
+          toast.info(res.message);
+        } else {
+          toast.error(res.message, { title: 'Không thể từ chối' });
         }
       },
     });
@@ -94,12 +92,10 @@ export function FriendRequestsScreen({ navigation }: Props) {
       destructive: true,
       onConfirm: async () => {
         const res = await cancelFriendRequest(req.id);
-        if (!res.success) {
-          showAlert({
-            variant: 'warning',
-            title: 'Không thể huỷ lời mời',
-            message: res.message,
-          });
+        if (res.success) {
+          toast.info(res.message);
+        } else {
+          toast.error(res.message, { title: 'Không thể huỷ lời mời' });
         }
       },
     });
@@ -251,11 +247,10 @@ export function FriendRequestsScreen({ navigation }: Props) {
                           <TouchableOpacity
                             style={[styles.msgBtn, { backgroundColor: c.brandSoftTint }]}
                             onPress={() =>
-                              showAlert({
-                                title: 'Nhắn tin',
-                                message: `Tính năng chat với ${req.user.displayName} sẽ sớm ra mắt!`,
-                                variant: 'info',
-                              })
+                              toast.info(
+                                `Tính năng chat với ${req.user.displayName} sẽ sớm ra mắt!`,
+                                { title: 'Nhắn tin' }
+                              )
                             }
                           >
                             <AppText variant="labelSm" color={c.brandPrimary} style={styles.boldText}>

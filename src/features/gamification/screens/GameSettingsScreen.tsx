@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import * as Clipboard from 'expo-clipboard';
-import { AppSwitch, AppText, useAlert } from '@/components/common';
+import { AppSwitch, AppText, useToast } from '@/components/common';
 import {
   ChevronLeftIcon,
   ClipboardCopyIcon,
@@ -30,7 +30,7 @@ export function GameSettingsScreen({ navigation }: Props) {
   const { colors: c } = theme;
   const isDark = theme.scheme === 'dark';
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { showAlert } = useAlert();
+  const toast = useToast();
   const {
     gameSettings,
     isGameSettingsLoading,
@@ -49,11 +49,7 @@ export function GameSettingsScreen({ navigation }: Props) {
   const handleToggleSetting = async (patch: Partial<typeof gameSettings>) => {
     const res = await updateGameSettings(patch);
     if (!res.success && res.message) {
-      showAlert({
-        variant: 'warning',
-        title: 'Không thể lưu cài đặt',
-        message: res.message,
-      });
+      toast.error(res.message, { title: 'Không thể lưu cài đặt' });
     }
   };
 
@@ -61,17 +57,12 @@ export function GameSettingsScreen({ navigation }: Props) {
     if (!gameSettings.friendCode) return;
     try {
       await Clipboard.setStringAsync(gameSettings.friendCode);
-      showAlert({
-        variant: 'success',
-        title: 'Đã sao chép',
-        message: `Mã kết bạn ${gameSettings.friendCode} đã được sao chép vào bộ nhớ tạm.`,
-      });
+      toast.success(
+        `Mã kết bạn ${gameSettings.friendCode} đã được sao chép vào bộ nhớ tạm.`,
+        { title: 'Đã sao chép' }
+      );
     } catch {
-      showAlert({
-        variant: 'warning',
-        title: 'Không thể sao chép',
-        message: 'Đã có lỗi xảy ra khi sao chép mã kết bạn.',
-      });
+      toast.error('Đã có lỗi xảy ra khi sao chép mã kết bạn.', { title: 'Không thể sao chép' });
     }
   };
 

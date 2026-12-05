@@ -9,7 +9,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
+import { AppButton, AppCard, AppText, useAlert, useToast } from '@/components/common';
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -36,7 +36,8 @@ export function FriendProfileScreen({ route, navigation }: Props) {
     refreshLeaderboard,
     isLeaderboardMetricDisabled,
   } = useGamification();
-  const { showAlert, showConfirm } = useAlert();
+  const { showConfirm } = useAlert();
+  const toast = useToast();
 
   useFocusEffect(
     useCallback(() => {
@@ -89,18 +90,10 @@ export function FriendProfileScreen({ route, navigation }: Props) {
       onConfirm: async () => {
         const res = await unfriend(friend.id);
         if (res.success) {
-          showAlert({
-            title: 'Đã hủy kết bạn',
-            message: `Đã hủy kết bạn với ${friend.name}`,
-            variant: 'info',
-          });
+          toast.info(`Đã hủy kết bạn với ${friend.name}`, { title: 'Đã hủy kết bạn' });
           navigation.goBack();
         } else {
-          showAlert({
-            title: 'Không thể hủy kết bạn',
-            message: res.message,
-            variant: 'warning',
-          });
+          toast.error(res.message, { title: 'Không thể hủy kết bạn' });
         }
       },
     });

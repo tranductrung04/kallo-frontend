@@ -11,7 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { AppText, useAlert } from '@/components/common';
+import { AppText, useAlert, useToast } from '@/components/common';
 import {
   BadgeCheckIcon,
   ChevronLeftIcon,
@@ -45,7 +45,8 @@ export function FriendsListScreen({ navigation }: Props) {
     refreshFriendRequests,
     unfriend,
   } = useGamification();
-  const { showConfirm, showAlert } = useAlert();
+  const { showConfirm } = useAlert();
+  const toast = useToast();
 
   useFocusEffect(
     useCallback(() => {
@@ -78,17 +79,9 @@ export function FriendsListScreen({ navigation }: Props) {
         const res = await unfriend(friend.id);
         setActiveActionFriendId(null);
         if (res.success) {
-          showAlert({
-            title: 'Đã hủy kết bạn',
-            message: `Đã hủy kết bạn với ${friend.name}`,
-            variant: 'info',
-          });
+          toast.info(`Đã hủy kết bạn với ${friend.name}`, { title: 'Đã hủy kết bạn' });
         } else {
-          showAlert({
-            title: 'Không thể hủy kết bạn',
-            message: res.message,
-            variant: 'warning',
-          });
+          toast.error(res.message, { title: 'Không thể hủy kết bạn' });
         }
       },
     });
