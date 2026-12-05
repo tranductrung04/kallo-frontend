@@ -68,7 +68,7 @@ export function GameHubScreen({ navigation }: Props) {
     setRefreshing(true);
     try {
       await Promise.all([
-        refreshStreak(),
+        refreshStreak(true),
         refreshBadges(true),
         refreshLeaderboard('points', true),
         refreshFriends(true),

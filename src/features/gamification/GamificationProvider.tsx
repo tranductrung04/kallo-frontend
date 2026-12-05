@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '@/features/auth/AuthProvider';
 import { IS_DEMO_MODE } from '@/features/auth/localAccount';
@@ -61,7 +61,7 @@ import {
   resolveCanonicalBadgeIconKey,
 } from './utils';
 
-const STORAGE_KEY_PREFIX = IS_DEMO_MODE ? '@kallo/gamification-demo-v3' : '@kallo/gamification-prod-v3';
+const STORAGE_KEY_PREFIX = IS_DEMO_MODE ? '@kallo/gamification-demo-v4' : '@kallo/gamification-prod-v4';
 
 const createInitialStreak = (): StreakInfo => (IS_DEMO_MODE ? DEMO_STREAK : INITIAL_STREAK);
 const createInitialBadges = (): Badge[] => (IS_DEMO_MODE ? INITIAL_BADGES : []);
@@ -168,7 +168,7 @@ const DEMO_STREAK: StreakInfo = {
 const INITIAL_STREAK: StreakInfo = {
   currentStreak: 0,
   longestStreak: 0,
-  freezeDaysRemaining: 2,
+  freezeDaysRemaining: 0,
   isMaintainedToday: false,
   isFrozenToday: false,
   lastCompletedDate: undefined,
@@ -185,7 +185,7 @@ export type GamificationContextValue = {
   streak: StreakInfo;
   isStreakLoading: boolean;
   streakError: string | null;
-  refreshStreak: () => Promise<StreakInfo | null>;
+  refreshStreak: (force?: boolean) => Promise<StreakInfo | null>;
   badges: Badge[];
   isBadgesLoading: boolean;
   badgesError: string | null;
@@ -274,31 +274,19 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
 
   const isSharingPrivacy = gameSettings.sharePoints || gameSettings.shareStreak;
 
-  // Tự động kiểm tra và cập nhật streak khi có món ăn được ghi nhận hôm nay (Offline-First)
-  useEffect(() => {
-    if (!nutrition?.ready) return;
+  const todayFoodLogSignature = useMemo(() => {
+    if (!nutrition?.ready) return null;
     const today = todayKey();
-    const hasMealToday = nutrition.state.foodLogs.some((log) => log.date === today);
-
-    if (hasMealToday) {
-      setStreak((prev) => {
-        if (prev.todayCompleted && prev.currentStreak > 0) return prev;
-        const newCurrent = prev.currentStreak > 0 ? prev.currentStreak : 1;
-        return {
-          ...prev,
-          currentStreak: newCurrent,
-          longestStreak: Math.max(prev.longestStreak, newCurrent),
-          todayCompleted: true,
-          isMaintainedToday: true,
-          atRisk: false,
-          lastCompletedDate: today,
-        };
-      });
-    }
+    const todayLogs = nutrition.state.foodLogs.filter((log) => log.date === today);
+    const totalCal = todayLogs.reduce(
+      (sum, log) => sum + (Number(log.nutritionSnapshot?.calories) || 0),
+      0
+    );
+    const totalGrams = todayLogs.reduce((sum, log) => sum + (Number(log.grams) || 0), 0);
+    return `${today}:${todayLogs.length}:${Math.round(totalCal)}:${Math.round(totalGrams)}`;
   }, [nutrition?.ready, nutrition?.state.foodLogs]);
 
-  const foodLogsRef = useRef(nutrition?.state.foodLogs);
-  foodLogsRef.current = nutrition?.state.foodLogs;
+  const prevFoodLogSignatureRef = useRef<string | null>(null);
   const lastStreakFetchRef = useRef<number>(0);
   const inFlightStreakRef = useRef<Promise<StreakInfo | null> | null>(null);
   const lastBadgesFetchRef = useRef<number>(0);
@@ -316,14 +304,14 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const lastFriendsFetchRef = useRef<number>(0);
   const inFlightFriendsRef = useRef<Promise<void> | null>(null);
 
-  const refreshStreak = useCallback(async (): Promise<StreakInfo | null> => {
+  const refreshStreak = useCallback(async (force = false): Promise<StreakInfo | null> => {
     if (IS_DEMO_MODE) {
       return null;
     }
     if (inFlightStreakRef.current) {
       return inFlightStreakRef.current;
     }
-    if (Date.now() - lastStreakFetchRef.current < 5000) {
+    if (!force && Date.now() - lastStreakFetchRef.current < 5000) {
       return null;
     }
 
@@ -336,30 +324,17 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         setIsStreakLoading(true);
         setStreakError(null);
         const res = await getStreak();
-        let updated: StreakInfo | null = null;
-        setStreak((prev) => {
-          const today = todayKey();
-          const hasMealToday = foodLogsRef.current?.some((log) => log.date === today) ?? false;
-          const isTodayDone = res.todayCompleted || hasMealToday;
-          const current =
-            res.currentStreak > 0
-              ? res.currentStreak
-              : hasMealToday
-              ? Math.max(prev.currentStreak, 1)
-              : 0;
-          const longest = Math.max(res.longestStreak, current, prev.longestStreak);
-
-          updated = {
-            ...prev,
-            currentStreak: current,
-            longestStreak: longest,
-            lastCompletedDate: isTodayDone ? today : (res.lastCompletedDate ?? undefined),
-            todayCompleted: isTodayDone,
-            isMaintainedToday: isTodayDone,
-            atRisk: isTodayDone ? false : res.atRisk,
-          };
-          return updated;
-        });
+        const updated: StreakInfo = {
+          currentStreak: res.currentStreak,
+          longestStreak: res.longestStreak,
+          freezeDaysRemaining: 0,
+          isMaintainedToday: res.todayCompleted,
+          isFrozenToday: false,
+          lastCompletedDate: res.lastCompletedDate ?? undefined,
+          todayCompleted: res.todayCompleted,
+          atRisk: res.atRisk,
+        };
+        setStreak(updated);
         lastStreakFetchRef.current = Date.now();
         return updated;
       } catch (err) {
@@ -480,6 +455,22 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     },
     [activeUserId]
   );
+
+  // Đồng bộ lại streak, leaderboard & badges thật từ backend khi nhật ký bữa ăn hôm nay thay đổi
+  useEffect(() => {
+    if (todayFoodLogSignature === null) {
+      prevFoodLogSignatureRef.current = null;
+      return;
+    }
+    const previousSignature = prevFoodLogSignatureRef.current;
+    prevFoodLogSignatureRef.current = todayFoodLogSignature;
+    if (previousSignature === null || previousSignature === todayFoodLogSignature || IS_DEMO_MODE) {
+      return;
+    }
+    void refreshStreak(true);
+    void refreshLeaderboard('streak', true);
+    void refreshBadges(true);
+  }, [todayFoodLogSignature, refreshStreak, refreshLeaderboard, refreshBadges]);
 
   const refreshGameSettings = useCallback(async (force = false): Promise<GameSettings | null> => {
     if (IS_DEMO_MODE) {
@@ -769,6 +760,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   }, []);
 
   const freezeStreak = useCallback((): boolean => {
+    if (!IS_DEMO_MODE) return false;
     if (streak.freezeDaysRemaining <= 0 || streak.isFrozenToday) return false;
     setStreak((prev) => ({
       ...prev,

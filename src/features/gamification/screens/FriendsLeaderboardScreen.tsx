@@ -44,6 +44,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
     refreshFriends,
     refreshFriendRequests,
     refreshLeaderboard,
+    refreshStreak,
     isLeaderboardLoading,
     leaderboardError,
     userPoints,
@@ -59,16 +60,18 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
 
   useFocusEffect(
     useCallback(() => {
+      void refreshStreak();
       void refreshLeaderboard(metric);
       void refreshFriends();
       void refreshFriendRequests();
-    }, [metric, refreshLeaderboard, refreshFriends, refreshFriendRequests])
+    }, [metric, refreshStreak, refreshLeaderboard, refreshFriends, refreshFriendRequests])
   );
 
   const onRefresh = async () => {
     setRefreshing(true);
     try {
       await Promise.all([
+        refreshStreak(true),
         refreshLeaderboard(metric, true),
         refreshFriends(true),
         refreshFriendRequests(true),
@@ -335,7 +338,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
             </View>
             <View style={styles.spotlightChip}>
               <AppText variant="labelSm" color={c.brandPrimary} style={styles.bold}>
-                {streak.todayCompleted ? 'Đã giữ hôm nay' : 'Cần ghi hôm nay'}
+                {streak.todayCompleted ? 'Đã giữ hôm nay' : streak.atRisk ? 'Sắp mất chuỗi' : 'Cần ghi hôm nay'}
               </AppText>
             </View>
           </View>
@@ -764,7 +767,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                       : metric === 'streak'
                         ? streak.todayCompleted
                           ? 'Hôm nay bạn đã hoàn thành chuỗi ngày'
-                          : 'Ghi nhận bữa ăn để duy trì chuỗi ngày'
+                          : 'Đạt mục tiêu hôm nay (≥2 bữa, ±10% calo) để giữ chuỗi'
                         : 'Mời thêm bạn bè để cùng thi đua'}
                 </AppText>
               </View>
@@ -806,7 +809,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   ) : streak.todayCompleted ? (
                     'Hôm nay bạn đã giữ vững chuỗi ngày!'
                   ) : (
-                    'Ghi nhận bữa ăn hôm nay để giữ chuỗi'
+                    'Hoàn thành mục tiêu hôm nay để giữ chuỗi'
                   )}
                 </AppText>
               </View>

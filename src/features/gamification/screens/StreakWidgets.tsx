@@ -1,7 +1,6 @@
-import React, { use } from 'react';
+import React from 'react';
 import {
   Image,
-  Pressable,
   StyleSheet,
   TouchableOpacity,
   View,
@@ -15,7 +14,6 @@ import {
   CirclePlusIcon,
   FlameIcon,
   MilestoneCalendarBadge,
-  SaladBowlIcon,
   StreakGoalFlagIcon,
 } from '@/components/icons';
 
@@ -70,8 +68,8 @@ export function StreakActionCardWidget({
         <View style={styles.actionCardRight}>
           <AppText style={styles.actionCardTitle}>
             {atRisk
-              ? 'Chuỗi của bạn có nguy cơ bị gián đoạn! Hãy ghi món hôm nay để tiếp tục duy trì chuỗi nhé.'
-              : 'Ghi lại món bạn đã ăn hôm nay để tiếp tục duy trì chuỗi ngày của bạn!'}
+              ? 'Chuỗi của bạn sắp gián đoạn! Ghi đủ ≥ 2 bữa và đạt ±10% mục tiêu calo hôm nay để giữ chuỗi nhé.'
+              : 'Ghi đủ ít nhất 2 bữa và đạt ±10% mục tiêu calo hôm nay để bắt đầu chuỗi ngày của bạn!'}
           </AppText>
 
           <TouchableOpacity
@@ -188,26 +186,37 @@ export type StreakWeekWidgetProps = {
   todayDayIndex: number;
   weekDays?: string[];
   targetDays?: number;
+  todayCompleted?: boolean;
 };
 
 export function StreakWeekWidget({
   currentStreak,
   todayDayIndex,
   targetDays = 3,
+  todayCompleted = false,
 }: StreakWeekWidgetProps) {
   const { colors: c } = useTheme();
   const ALL_DAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 
-  // Xác định ngày bắt đầu của 7 ngày hiển thị:
-  // Nếu streak > 0, ngày đầu tiên là ngày bắt đầu streak sao cho hôm nay là ngày thứ currentStreak
-  const streakOffset = currentStreak > 0 ? Math.min(currentStreak - 1, 6) : 0;
-  const startIndex = (todayDayIndex - streakOffset + 7) % 7;
+  const completedCount =
+    currentStreak > 0
+      ? todayCompleted
+        ? Math.min(currentStreak, 7)
+        : Math.min(currentStreak, 6)
+      : 0;
+  const todaySlot =
+    currentStreak > 0
+      ? todayCompleted
+        ? completedCount - 1
+        : completedCount
+      : 0;
+  const startIndex = (todayDayIndex - todaySlot + 7) % 7;
 
   const rollingWeek = Array.from({ length: 7 }, (_, i) => {
     const dayLabel = ALL_DAYS[(startIndex + i) % 7];
-    const isCompleted = currentStreak > 0 && i < currentStreak;
+    const isCompleted = i < completedCount;
     const isTarget = i === targetDays - 1 && !isCompleted;
-    const isToday = i === streakOffset;
+    const isToday = i === todaySlot;
 
     return {
       index: i,
@@ -254,21 +263,45 @@ export function StreakWeekWidget({
 
 // ─── 5. Streak Bottom Stats Widget ────────────────────────────────────────────
 
+function formatCompletedDateLabel(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^\d{2}\/\d{2}\/\d{4}$/.test(trimmed)) return trimmed;
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})/.exec(trimmed);
+  if (ymd) {
+    return `${ymd[3]}/${ymd[2]}/${ymd[1]}`;
+  }
+  const parsed = new Date(trimmed);
+  if (Number.isNaN(parsed.getTime())) return null;
+  const day = String(parsed.getDate()).padStart(2, '0');
+  const month = String(parsed.getMonth() + 1).padStart(2, '0');
+  return `${day}/${month}/${parsed.getFullYear()}`;
+}
+
 export type StreakBottomStatsWidgetProps = {
   currentStreak: number;
-  freezeDaysRemaining: number;
   longestStreak?: number;
-  onShieldPress: () => void;
+  todayCompleted?: boolean;
+  atRisk?: boolean;
+  lastCompletedDate?: string;
 };
 
 export function StreakBottomStatsWidget({
   currentStreak,
-  freezeDaysRemaining,
   longestStreak = 0,
-  onShieldPress,
+  todayCompleted = false,
+  atRisk = false,
+  lastCompletedDate,
 }: StreakBottomStatsWidgetProps) {
   const { colors: c } = useTheme();
   const displayBestStreak = Math.max(longestStreak, currentStreak);
+  const formattedLastDate = formatCompletedDateLabel(lastCompletedDate);
+  const todayStatusText = todayCompleted
+    ? 'Đã hoàn thành mục tiêu'
+    : atRisk
+      ? 'Cần hoàn thành trước 23:59'
+      : 'Chưa hoàn thành mục tiêu';
 
   return (
     <View style={styles.bottomStatsWrap}>
@@ -284,43 +317,41 @@ export function StreakBottomStatsWidget({
           </View>
         </View>
 
-        {/* Thẻ Khiên Kallo */}
-        <Pressable
-          style={({ pressed }) => [
-            styles.statMiniCard,
-            { backgroundColor: c.surfaceMid, borderColor: c.surfaceBorder },
-            pressed && { opacity: 0.8 },
-          ]}
-          onPress={onShieldPress}
-          accessibilityRole="button"
-          accessibilityLabel="Khiên Kallo bảo vệ"
-        >
+        {/* Thẻ Chuỗi tốt nhất */}
+        <View style={[styles.statMiniCard, { backgroundColor: c.surfaceMid, borderColor: c.surfaceBorder }]}>
           <View style={styles.statIconWrap}>
             <Image
-              source={images.streakRuleShield}
-              style={styles.shieldIcon}
+              source={images.streakBestTrophy}
+              style={styles.trophyMiniIcon}
               resizeMode="contain"
             />
           </View>
           <View style={styles.statTextWrap}>
-            <AppText style={styles.statLabel} color={c.textSecondary}>Khiên Kallo</AppText>
-            <AppText style={styles.statValue} color={c.textPrimary}>{freezeDaysRemaining}/2</AppText>
+            <AppText style={styles.statLabel} color={c.textSecondary}>Chuỗi tốt nhất</AppText>
+            <AppText style={styles.statValue} color={c.textPrimary}>{displayBestStreak} ngày</AppText>
           </View>
-        </Pressable>
+        </View>
       </View>
 
-      {/* Thẻ Chuỗi tốt nhất */}
+      {/* Thẻ Trạng thái hôm nay */}
       <View style={[styles.bestStreakCard, { backgroundColor: c.surfaceMid, borderColor: c.surfaceBorder }]}>
         <View style={styles.statIconWrap}>
           <Image
-            source={images.streakBestTrophy}
-            style={styles.trophyIcon}
+            source={images.streakRuleCalendar}
+            style={styles.calendarStatusIcon}
             resizeMode="contain"
           />
         </View>
         <View style={styles.statTextWrap}>
-          <AppText style={styles.statLabel} color={c.textSecondary}>Chuỗi tốt nhất</AppText>
-          <AppText style={styles.statValue} color={c.textPrimary}>{displayBestStreak} ngày</AppText>
+          <AppText style={styles.statLabel} color={c.textSecondary}>Trạng thái hôm nay</AppText>
+          <AppText style={styles.statStatusValue} color={todayCompleted ? c.brandPrimary : c.textPrimary}>
+            {todayStatusText}
+          </AppText>
+          {formattedLastDate && (
+            <AppText style={styles.statSubLabel} color={c.textSecondary}>
+              Hoàn thành gần nhất: {formattedLastDate}
+            </AppText>
+          )}
         </View>
       </View>
     </View>
@@ -579,13 +610,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  shieldIcon: {
-    width: 36,
-    height: 36,
+  trophyMiniIcon: {
+    width: 44,
+    height: 44,
   },
-  trophyIcon: {
-    width: 58,
-    height: 58,
+  calendarStatusIcon: {
+    width: 34,
+    height: 34,
   },
   statTextWrap: {
     flex: 1,
@@ -598,5 +629,15 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: '800',
     marginTop: 2,
+  },
+  statStatusValue: {
+    fontSize: 16,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  statSubLabel: {
+    fontSize: 12,
+    fontWeight: '500',
+    marginTop: 3,
   },
 });
