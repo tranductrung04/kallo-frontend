@@ -1,12 +1,19 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { AppState, Platform } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '@/features/auth/AuthProvider';
 import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import { NutritionContext } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
-import { API_BASE_URL } from '@/services/api/client';
+import { API_BASE_URL, refreshAccessToken } from '@/services/api/client';
 import { resolveMediaImageUri } from '@/services/api/apiUtils';
 import { getAccessToken } from '@/services/api/tokenStorage';
+import {
+  isJwtExpiringSoon,
+  resolveWebSocketUrl,
+  StompRealtimeClient,
+  type RealtimeConnectionStatus,
+} from '@/services/realtime';
 import { getUserScopedStorageKey } from '@/services/storage/userStorage';
 import {
   cancelFriendRequestApi,
@@ -79,6 +86,13 @@ function toBackendLeaderboardMetric(metric: LeaderboardMetric): BackendLeaderboa
   if (metric === 'streak') return 'STREAK';
   if (metric === 'steps') return 'STEPS';
   return 'POINTS';
+}
+
+function fromBackendLeaderboardMetric(metric: unknown): LeaderboardMetric | null {
+  if (metric === 'POINTS') return 'points';
+  if (metric === 'STREAK') return 'streak';
+  if (metric === 'STEPS') return 'steps';
+  return null;
 }
 
 function mapBadgeFromApi(item: BadgeApiResponse): Badge {
@@ -205,6 +219,7 @@ export type GamificationContextValue = {
   isLeaderboardLoading: boolean;
   leaderboardError: string | null;
   refreshLeaderboard: (metric?: LeaderboardMetric, force?: boolean) => Promise<void>;
+  realtimeStatus: RealtimeConnectionStatus;
   activeToast: GameEvent | null;
   userPoints: number;
   freezeStreak: () => boolean;
@@ -271,6 +286,16 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   );
   const [isFriendRequestsLoading, setIsFriendRequestsLoading] = useState(false);
   const [activeToast, setActiveToast] = useState<GameEvent | null>(null);
+  const [realtimeStatus, setRealtimeStatus] = useState<RealtimeConnectionStatus>('disconnected');
+
+  const friendsRef = useRef<Friend[]>(friends);
+  friendsRef.current = friends;
+  const incomingRequestsRef = useRef<FriendRequest[]>(incomingRequests);
+  incomingRequestsRef.current = incomingRequests;
+  const outgoingRequestsRef = useRef<FriendRequest[]>(outgoingRequests);
+  outgoingRequestsRef.current = outgoingRequests;
+  const leaderboardsRef = useRef(leaderboards);
+  leaderboardsRef.current = leaderboards;
 
   const isSharingPrivacy = gameSettings.sharePoints || gameSettings.shareStreak;
 
@@ -760,6 +785,310 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     setActiveToast(event);
   }, []);
 
+  const refreshCallbacksRef = useRef({
+    refreshStreak,
+    refreshBadges,
+    refreshLeaderboard,
+    refreshFriends,
+    refreshFriendRequests,
+    triggerGameEvent,
+  });
+  refreshCallbacksRef.current = {
+    refreshStreak,
+    refreshBadges,
+    refreshLeaderboard,
+    refreshFriends,
+    refreshFriendRequests,
+    triggerGameEvent,
+  };
+
+  // Kết nối STOMP 1.2 WebSocket tới `/ws` để nhận sự kiện game và cập nhật bảng xếp hạng thời gian thực
+  useEffect(() => {
+    if (
+      IS_DEMO_MODE ||
+      auth?.status !== 'signedIn' ||
+      !activeUserId ||
+      auth.user?.emailVerified === false
+    ) {
+      setRealtimeStatus('disconnected');
+      return;
+    }
+
+    const wsUrl = resolveWebSocketUrl(
+      API_BASE_URL,
+      process.env.EXPO_PUBLIC_WS_URL,
+      Platform.OS === 'android'
+    );
+
+    const debounceTimers = new Map<LeaderboardMetric, ReturnType<typeof setTimeout>>();
+    const scheduleLeaderboardRefresh = (metric: LeaderboardMetric) => {
+      const existing = debounceTimers.get(metric);
+      if (existing) clearTimeout(existing);
+      const timer = setTimeout(() => {
+        debounceTimers.delete(metric);
+        void refreshCallbacksRef.current.refreshLeaderboard(metric, true);
+      }, 250);
+      debounceTimers.set(metric, timer);
+    };
+
+    const resolveKnownUserName = (userId?: string): string | undefined => {
+      if (!userId) return undefined;
+      const fromFriend = friendsRef.current.find((f) => f.id === userId)?.name;
+      if (fromFriend) return fromFriend;
+      const fromOutgoing = outgoingRequestsRef.current.find((r) => r.user.id === userId)?.user.displayName;
+      if (fromOutgoing) return fromOutgoing;
+      const fromIncoming = incomingRequestsRef.current.find((r) => r.user.id === userId)?.user.displayName;
+      return fromIncoming;
+    };
+
+    const parseGameEvent = (body: string): GameEvent | null => {
+      if (!body) return null;
+      try {
+        const parsed = JSON.parse(body) as Partial<GameEvent>;
+        if (!parsed || typeof parsed.type !== 'string') return null;
+        return {
+          type: parsed.type as GameEvent['type'],
+          version: typeof parsed.version === 'number' ? parsed.version : 1,
+          ts: typeof parsed.ts === 'string' ? parsed.ts : new Date().toISOString(),
+          payload:
+            parsed.payload && typeof parsed.payload === 'object'
+              ? (parsed.payload as Record<string, unknown>)
+              : {},
+        };
+      } catch {
+        return null;
+      }
+    };
+
+    const client = new StompRealtimeClient({
+      url: wsUrl,
+      getToken: async (forceRefresh) => {
+        let token = await getAccessToken();
+        if (forceRefresh || !token || isJwtExpiringSoon(token, 30_000)) {
+          try {
+            token = await refreshAccessToken();
+          } catch {
+            return null;
+          }
+        }
+        return token;
+      },
+      onStatusChange: (nextStatus) => {
+        setRealtimeStatus(nextStatus);
+      },
+      onConnected: (isReconnect) => {
+        if (!isReconnect) return;
+        const cb = refreshCallbacksRef.current;
+        void cb.refreshLeaderboard('points', true);
+        void cb.refreshStreak(true);
+        void cb.refreshBadges(true);
+        void cb.refreshFriends(true);
+        void cb.refreshFriendRequests(true);
+      },
+      onError: (message) => {
+        console.warn('[GamificationProvider] WebSocket error:', message);
+      },
+      subscriptions: [
+        {
+          destination: '/user/queue/game-events',
+          onMessage: (frame) => {
+            const event = parseGameEvent(frame.body);
+            if (!event) return;
+            const cb = refreshCallbacksRef.current;
+
+            switch (event.type) {
+              case 'BADGE_EARNED': {
+                void cb.refreshBadges(true);
+                void cb.refreshLeaderboard('points', true);
+                cb.triggerGameEvent(event);
+                break;
+              }
+              case 'STREAK_UPDATED': {
+                void cb.refreshStreak(true);
+                void cb.refreshLeaderboard('streak', true);
+                cb.triggerGameEvent(event);
+                break;
+              }
+              case 'FRIEND_REQUEST_RECEIVED': {
+                const rawUser =
+                  event.payload.user && typeof event.payload.user === 'object'
+                    ? (event.payload.user as Record<string, unknown>)
+                    : {};
+                const requesterId = typeof rawUser.id === 'string' ? rawUser.id : undefined;
+                const displayName =
+                  (typeof rawUser.displayName === 'string' && rawUser.displayName) ||
+                  resolveKnownUserName(requesterId);
+                void cb.refreshFriendRequests(true);
+                cb.triggerGameEvent({
+                  ...event,
+                  payload: {
+                    ...event.payload,
+                    user: displayName ? { ...rawUser, displayName } : rawUser,
+                  },
+                });
+                break;
+              }
+              case 'FRIEND_REQUEST_ACCEPTED': {
+                const rawUser =
+                  event.payload.user && typeof event.payload.user === 'object'
+                    ? (event.payload.user as Record<string, unknown>)
+                    : {};
+                const friendId = typeof rawUser.id === 'string' ? rawUser.id : undefined;
+                const displayName =
+                  (typeof rawUser.displayName === 'string' && rawUser.displayName) ||
+                  resolveKnownUserName(friendId);
+                void cb.refreshFriends(true);
+                void cb.refreshFriendRequests(true);
+                void cb.refreshBadges(true);
+                scheduleLeaderboardRefresh('points');
+                scheduleLeaderboardRefresh('streak');
+                if (leaderboardsRef.current.steps && !leaderboardsRef.current.steps.disabled) {
+                  scheduleLeaderboardRefresh('steps');
+                }
+                cb.triggerGameEvent({
+                  ...event,
+                  payload: {
+                    ...event.payload,
+                    user: displayName ? { ...rawUser, displayName } : rawUser,
+                  },
+                });
+                break;
+              }
+              case 'FRIEND_REQUEST_DECLINED': {
+                const requestId =
+                  typeof event.payload.requestId === 'string' ? event.payload.requestId : undefined;
+                const rawUser =
+                  event.payload.user && typeof event.payload.user === 'object'
+                    ? (event.payload.user as Record<string, unknown>)
+                    : {};
+                const declinedByUserId = typeof rawUser.id === 'string' ? rawUser.id : undefined;
+                setOutgoingRequests((prev) =>
+                  prev.filter(
+                    (r) =>
+                      (!requestId || r.id !== requestId) &&
+                      (!declinedByUserId || r.user.id !== declinedByUserId)
+                  )
+                );
+                void cb.refreshFriendRequests(true);
+                break;
+              }
+              case 'FRIEND_REQUEST_CANCELLED': {
+                const requestId =
+                  typeof event.payload.requestId === 'string' ? event.payload.requestId : undefined;
+                const rawUser =
+                  event.payload.user && typeof event.payload.user === 'object'
+                    ? (event.payload.user as Record<string, unknown>)
+                    : {};
+                const cancelledByUserId = typeof rawUser.id === 'string' ? rawUser.id : undefined;
+                setIncomingRequests((prev) =>
+                  prev.filter(
+                    (r) =>
+                      (!requestId || r.id !== requestId) &&
+                      (!cancelledByUserId || r.user.id !== cancelledByUserId)
+                  )
+                );
+                void cb.refreshFriendRequests(true);
+                break;
+              }
+              case 'FRIEND_REMOVED': {
+                const rawUser =
+                  event.payload.user && typeof event.payload.user === 'object'
+                    ? (event.payload.user as Record<string, unknown>)
+                    : {};
+                const removedByUserId = typeof rawUser.id === 'string' ? rawUser.id : undefined;
+                if (removedByUserId) {
+                  setFriends((prev) => prev.filter((f) => f.id !== removedByUserId));
+                }
+                void cb.refreshFriends(true);
+                scheduleLeaderboardRefresh('points');
+                scheduleLeaderboardRefresh('streak');
+                if (leaderboardsRef.current.steps && !leaderboardsRef.current.steps.disabled) {
+                  scheduleLeaderboardRefresh('steps');
+                }
+                break;
+              }
+              case 'FRIEND_OVERTAKE': {
+                const rawOvertaker =
+                  event.payload.overtaker && typeof event.payload.overtaker === 'object'
+                    ? (event.payload.overtaker as Record<string, unknown>)
+                    : {};
+                const overtakerId =
+                  typeof rawOvertaker.id === 'string' ? rawOvertaker.id : undefined;
+                const displayName =
+                  (typeof rawOvertaker.displayName === 'string' && rawOvertaker.displayName) ||
+                  resolveKnownUserName(overtakerId);
+                const targetMetric =
+                  fromBackendLeaderboardMetric(event.payload.metric) ?? 'points';
+                scheduleLeaderboardRefresh(targetMetric);
+                cb.triggerGameEvent({
+                  ...event,
+                  payload: {
+                    ...event.payload,
+                    overtaker: displayName
+                      ? { ...rawOvertaker, displayName }
+                      : rawOvertaker,
+                  },
+                });
+                break;
+              }
+              default:
+                break;
+            }
+          },
+        },
+        {
+          destination: '/user/queue/leaderboard',
+          onMessage: (frame) => {
+            const event = parseGameEvent(frame.body);
+            if (
+              !event ||
+              (event.type !== 'LEADERBOARD_UPDATE' &&
+                event.type !== 'LEADERBOARD_VISIBILITY_CHANGED')
+            ) {
+              return;
+            }
+            const frontendMetric = fromBackendLeaderboardMetric(event.payload.metric);
+            if (frontendMetric) {
+              scheduleLeaderboardRefresh(frontendMetric);
+              if (
+                event.type === 'LEADERBOARD_UPDATE' &&
+                frontendMetric === 'streak' &&
+                event.payload.userId === activeUserId
+              ) {
+                void refreshCallbacksRef.current.refreshStreak(true);
+              }
+            }
+          },
+        },
+      ],
+    });
+
+    if (Platform.OS === 'web' || AppState.currentState === 'active') {
+      client.start();
+    }
+
+    const appStateSub =
+      Platform.OS !== 'web'
+        ? AppState.addEventListener('change', (nextState) => {
+            if (nextState === 'active') {
+              client.start();
+            } else if (nextState === 'background') {
+              client.stop();
+            }
+          })
+        : null;
+
+    return () => {
+      appStateSub?.remove();
+      for (const timer of debounceTimers.values()) {
+        clearTimeout(timer);
+      }
+      debounceTimers.clear();
+      client.stop();
+      setRealtimeStatus('disconnected');
+    };
+  }, [activeUserId, auth?.status, auth?.user?.emailVerified]);
+
   const freezeStreak = useCallback((): boolean => {
     if (!IS_DEMO_MODE) return false;
     if (streak.freezeDaysRemaining <= 0 || streak.isFrozenToday) return false;
@@ -1233,6 +1562,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     isLeaderboardLoading,
     leaderboardError,
     refreshLeaderboard,
+    realtimeStatus,
     activeToast,
     userPoints,
     freezeStreak,

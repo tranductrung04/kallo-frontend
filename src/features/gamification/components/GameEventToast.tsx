@@ -12,6 +12,7 @@ import {
   CloseXIcon,
   FlameIcon,
   SparklesIcon,
+  TrendingUpIcon,
   TrophyIcon,
   UsersIcon,
 } from '@/components/icons';
@@ -82,7 +83,12 @@ export function GameEventToast() {
       navigation.navigate('StreakDetail');
     } else if (type === 'FRIEND_REQUEST_RECEIVED') {
       navigation.navigate('FriendRequests');
-    } else if (type === 'FRIEND_REQUEST_ACCEPTED') {
+    } else if (
+      type === 'FRIEND_REQUEST_ACCEPTED' ||
+      type === 'FRIEND_OVERTAKE' ||
+      type === 'LEADERBOARD_UPDATE' ||
+      type === 'LEADERBOARD_VISIBILITY_CHANGED'
+    ) {
       navigation.navigate('FriendsLeaderboard');
     }
   };
@@ -92,7 +98,11 @@ export function GameEventToast() {
   const renderIcon = () => {
     switch (activeToast.type) {
       case 'BADGE_EARNED':
+      case 'LEADERBOARD_UPDATE':
+      case 'LEADERBOARD_VISIBILITY_CHANGED':
         return <TrophyIcon size={24} color={c.brandPrimary} />;
+      case 'FRIEND_OVERTAKE':
+        return <TrendingUpIcon size={24} color={c.vipStreak} />;
       case 'STREAK_UPDATED':
         return <FlameIcon size={24} color={c.macroProtein} />;
       case 'FRIEND_REQUEST_RECEIVED':
@@ -130,6 +140,27 @@ export function GameEventToast() {
         return {
           title: 'Đã chấp nhận kết bạn!',
           message: `${(payload.user as any)?.displayName ?? 'Bạn bè'} đã chấp nhận lời mời của bạn.`,
+        };
+      case 'FRIEND_OVERTAKE': {
+        const overtaker = payload.overtaker as { id?: string; displayName?: string } | undefined;
+        const overtakerName = overtaker?.displayName || 'Một người bạn';
+        const overtakerValue =
+          typeof payload.overtakerValue === 'number' ? payload.overtakerValue : null;
+        const unit =
+          payload.metric === 'STREAK' ? 'ngày' : payload.metric === 'STEPS' ? 'bước' : 'đ';
+        return {
+          title: 'Bạn vừa bị vượt hạng!',
+          message:
+            overtakerValue !== null
+              ? `${overtakerName} đã vượt lên với ${overtakerValue.toLocaleString('vi-VN')} ${unit}`
+              : `${overtakerName} vừa vượt bạn trên bảng xếp hạng!`,
+        };
+      }
+      case 'LEADERBOARD_UPDATE':
+      case 'LEADERBOARD_VISIBILITY_CHANGED':
+        return {
+          title: 'Bảng xếp hạng cập nhật',
+          message: 'Thứ hạng trong nhóm bạn bè vừa có thay đổi!',
         };
       default:
         return {

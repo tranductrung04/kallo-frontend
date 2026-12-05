@@ -58,6 +58,7 @@ export function GameHubScreen({ navigation }: Props) {
     badges,
     getLeaderboard,
     getLeaderboardMe,
+    realtimeStatus,
   } = useGamification();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -287,7 +288,19 @@ export function GameHubScreen({ navigation }: Props) {
             <AppText variant="labelSm" color={c.textDisabled}>
               Bảng xếp hạng tổng điểm tích lũy
             </AppText>
-            <View style={styles.pulseDot} />
+            <View
+              style={[
+                styles.pulseDot,
+                {
+                  backgroundColor:
+                    realtimeStatus === 'connected'
+                      ? c.brandSecondary
+                      : realtimeStatus === 'connecting'
+                        ? c.vipStreak
+                        : c.textDisabled,
+                },
+              ]}
+            />
           </View>
         </View>
 
