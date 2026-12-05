@@ -13,9 +13,7 @@ import Svg, { Circle } from 'react-native-svg';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText } from '@/components/common';
 import {
-  CheckIcon,
   ChevronLeftIcon,
-  LockClosedIcon,
   StarIcon,
   TrophyIcon,
 } from '@/components/icons';
@@ -27,6 +25,7 @@ import { getBadgeVisualConfig, type BadgeVisualConfig } from '../utils';
 import { BadgeCelebrationModal } from '../components/BadgeCelebrationModal';
 import { BadgeDetailBottomSheet } from '../components/BadgeDetailBottomSheet';
 import { BadgeIcon } from '../components/BadgeIcon';
+import { BadgeStatusPin } from '../components/BadgeStatusPin';
 
 export interface BadgesScreenProps {
   navigation: NativeStackNavigationProp<RootStackParamList, any>;
@@ -258,15 +257,7 @@ export function BadgesScreen({ navigation, hideTopBar }: BadgesScreenProps) {
                       </View>
 
                       {/* Status Indicator Pin at Top-Right */}
-                      {isUnlocked ? (
-                        <View style={styles.unlockedPin}>
-                          <CheckIcon size={11} color="#FFFFFF" />
-                        </View>
-                      ) : (
-                        <View style={[styles.lockedPin, { backgroundColor: c.surfaceBorder }]}>
-                          <LockClosedIcon size={10} color={c.textSecondary} />
-                        </View>
-                      )}
+                      <BadgeStatusPin isUnlocked={isUnlocked} size="md" style={styles.badgeStatusPin} />
                     </View>
 
                     {/* Title */}
@@ -562,30 +553,10 @@ function createStyles(theme: ThemeContextValue) {
       shadowRadius: 6,
       elevation: 3,
     },
-    unlockedPin: {
+    badgeStatusPin: {
       position: 'absolute',
       top: 0,
       right: 0,
-      width: 20,
-      height: 20,
-      borderRadius: 10,
-      backgroundColor: '#16A34A',
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 2,
-      borderColor: '#FFFFFF',
-    },
-    lockedPin: {
-      position: 'absolute',
-      top: 0,
-      right: 0,
-      width: 20,
-      height: 20,
-      borderRadius: 10,
-      alignItems: 'center',
-      justifyContent: 'center',
-      borderWidth: 1.5,
-      borderColor: '#FFFFFF',
     },
     badgeCardTitle: {
       textAlign: 'center',

@@ -17,7 +17,6 @@ import {
   GamepadIcon,
   GearSettingsIcon,
   LightningBoltIcon,
-  LockClosedIcon,
   MailInboxIcon,
   TrophyIcon,
   TrendingUpIcon,
@@ -30,6 +29,7 @@ import { useTheme, type ThemeContextValue } from '@/theme';
 import { useGamification } from '../GamificationProvider';
 import { getBadgeVisualConfig } from '../utils';
 import { BadgeIcon } from '../components/BadgeIcon';
+import { BadgeStatusPin } from '../components/BadgeStatusPin';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameHub'>;
 
@@ -465,15 +465,7 @@ export function GameHubScreen({ navigation }: Props) {
                           size={24}
                           color={isUnlocked ? '#FFFFFF' : c.textDisabled}
                         />
-                        {isUnlocked ? (
-                          <View style={styles.checkCircle}>
-                            <AppText style={styles.checkText}>✓</AppText>
-                          </View>
-                        ) : (
-                          <View style={[styles.checkCircle, { backgroundColor: c.surfaceBorder }]}>
-                            <LockClosedIcon size={8} color={c.textSecondary} />
-                          </View>
-                        )}
+                        <BadgeStatusPin isUnlocked={isUnlocked} size="sm" style={styles.badgeStatusPin} />
                       </View>
                       <AppText variant="labelSm" color={c.textPrimary} style={styles.badgeName} numberOfLines={1}>
                         {badge.title}
@@ -948,26 +940,10 @@ function createStyles(theme: ThemeContextValue) {
       justifyContent: 'center',
       position: 'relative',
     },
-    checkCircle: {
+    badgeStatusPin: {
       position: 'absolute',
-      bottom: -3,
-      right: -3,
-      width: 16,
-      height: 16,
-      borderRadius: 8,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.surfaceMid,
-      shadowColor: c.overlay,
-      shadowOffset: { width: 0, height: 1 },
-      shadowOpacity: 0.12,
-      shadowRadius: 2,
-      elevation: 2,
-    },
-    checkText: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: c.brandPrimary,
+      top: -4,
+      right: -4,
     },
     badgeName: {
       fontWeight: '600',
