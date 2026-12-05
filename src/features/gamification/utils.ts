@@ -612,6 +612,95 @@ export const INITIAL_FRIENDS: Friend[] = [
   },
 ];
 
+export type HigherLeaderboardTarget = {
+  rank: number;
+  score: number;
+  players: LeaderboardEntry[];
+  diffToTie: number;
+  diffToOvertake: number;
+};
+
+/**
+ * Tie-breaker khớp với backend LeaderboardServiceImpl.java:
+ * 1. value (score) giảm dần
+ * 2. displayName tăng dần không phân biệt hoa/thường (String.CASE_INSENSITIVE_ORDER)
+ * 3. userId (id) tăng dần
+ */
+export function compareLeaderboardTieBreaker(
+  a: { score: number; displayName: string; id: string },
+  b: { score: number; displayName: string; id: string }
+): number {
+  if (b.score !== a.score) {
+    return b.score - a.score;
+  }
+  const nameA = a.displayName.toLowerCase();
+  const nameB = b.displayName.toLowerCase();
+  if (nameA !== nameB) {
+    return nameA < nameB ? -1 : 1;
+  }
+  if (a.id !== b.id) {
+    return a.id < b.id ? -1 : 1;
+  }
+  return 0;
+}
+
+export function getLeaderboardRankCounts(entries: LeaderboardEntry[]): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const entry of entries) {
+    counts.set(entry.rank, (counts.get(entry.rank) ?? 0) + 1);
+  }
+  return counts;
+}
+
+export function getTiedPeers(
+  entries: LeaderboardEntry[],
+  entry?: LeaderboardEntry | null
+): LeaderboardEntry[] {
+  if (!entry) return [];
+  return entries.filter((e) => e.rank === entry.rank && e.id !== entry.id);
+}
+
+/**
+ * Tìm nhóm/người đứng ngay phía trên hạng của user hiện tại.
+ * Xử lý chính xác trường hợp nhảy hạng (ví dụ 1, 1, 3 khi đồng hạng #1 nên không có hạng #2).
+ */
+export function getNextHigherTarget(
+  entries: LeaderboardEntry[],
+  userEntry?: LeaderboardEntry | null
+): HigherLeaderboardTarget | null {
+  if (!userEntry) return null;
+  const strictlyBetter = entries.filter(
+    (e) => e.rank < userEntry.rank && e.score > userEntry.score
+  );
+  if (strictlyBetter.length === 0) return null;
+
+  let nearestBetterRank = strictlyBetter[0].rank;
+  for (const item of strictlyBetter) {
+    if (item.rank > nearestBetterRank) {
+      nearestBetterRank = item.rank;
+    }
+  }
+
+  const players = strictlyBetter.filter((e) => e.rank === nearestBetterRank);
+  if (players.length === 0) return null;
+
+  const targetScore = players[0].score;
+  return {
+    rank: nearestBetterRank,
+    score: targetScore,
+    players,
+    diffToTie: Math.max(0, targetScore - userEntry.score),
+    diffToOvertake: Math.max(1, targetScore - userEntry.score + 1),
+  };
+}
+
+export function formatHigherTargetLabel(target: HigherLeaderboardTarget): string {
+  if (target.players.length === 1) {
+    return target.players[0].name;
+  }
+  return `nhóm hạng #${target.rank}`;
+}
+
 export function buildLeaderboard(
   metric: LeaderboardMetric,
   friends: Friend[],
@@ -629,6 +718,7 @@ export function buildLeaderboard(
   const rawList: Array<{
     id: string;
     name: string;
+    rawDisplayName: string;
     avatarGlyph: string;
     avatarUrl?: string;
     score: number;
@@ -651,6 +741,7 @@ export function buildLeaderboard(
     rawList.push({
       id: 'current-user',
       name: `${currentUser.name} (Bạn)`,
+      rawDisplayName: currentUser.name,
       avatarGlyph: '⭐',
       avatarUrl: currentUser.avatarUrl,
       score: userScore,
@@ -675,6 +766,7 @@ export function buildLeaderboard(
     rawList.push({
       id: f.id,
       name: f.name,
+      rawDisplayName: f.name,
       avatarGlyph: f.avatarGlyph,
       avatarUrl: f.avatarUrl,
       score,
@@ -686,26 +778,38 @@ export function buildLeaderboard(
     });
   }
 
-  // Sort descending
-  rawList.sort((a, b) => b.score - a.score);
+  // Sort using backend tie-breaker rules
+  rawList.sort((a, b) =>
+    compareLeaderboardTieBreaker(
+      { score: a.score, displayName: a.rawDisplayName, id: a.id },
+      { score: b.score, displayName: b.rawDisplayName, id: b.id }
+    )
+  );
 
   const unit =
     metric === 'streak' ? 'ngày' : metric === 'points' ? 'đ' : 'bước';
 
-  return rawList.map((item, index) => ({
-    rank: index + 1,
-    id: item.id,
-    name: item.name,
-    avatarGlyph: item.avatarGlyph,
-    avatarUrl: item.avatarUrl,
-    score: item.score,
-    unit,
-    isCurrentUser: item.isCurrentUser,
-    streakDays: item.streakDays,
-    tag: item.tag,
-    rankChange: item.rankChange,
-    subtitle: item.subtitle,
-  }));
+  // Standard competition ranking (1, 1, 3, ...)
+  let currentRank = 1;
+  return rawList.map((item, index) => {
+    if (index > 0 && item.score < rawList[index - 1].score) {
+      currentRank = index + 1;
+    }
+    return {
+      rank: currentRank,
+      id: item.id,
+      name: item.name,
+      avatarGlyph: item.avatarGlyph,
+      avatarUrl: item.avatarUrl,
+      score: item.score,
+      unit,
+      isCurrentUser: item.isCurrentUser,
+      streakDays: item.streakDays,
+      tag: item.tag,
+      rankChange: item.rankChange,
+      subtitle: item.subtitle,
+    };
+  });
 }
 
 export const INITIAL_GAME_SETTINGS: GameSettings = {

@@ -16,4 +16,5 @@ export * from './screens/GameSettingsScreen';
 export * from './components/GameEventToast';
 export * from './components/BadgeCelebrationModal';
 export * from './components/BadgeDetailBottomSheet';
+export * from './components/LeaderboardAvatar';
 

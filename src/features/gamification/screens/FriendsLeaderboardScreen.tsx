@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo, useState } from 'react';
 import {
-  Image,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -17,6 +16,7 @@ import {
   CrownIcon,
   FlameIcon,
   FootprintsIcon,
+  InfoIcon,
   PartyPopperIcon,
   RotateCcwIcon,
   StarIcon,
@@ -30,7 +30,14 @@ import { useTheme, type ThemeContextValue } from '@/theme';
 import { todayKey } from '@/features/nutrition/utils';
 import type { LeaderboardMetric } from '../types';
 import { useGamification } from '../GamificationProvider';
-import { formatLeaderboardPeriod } from '../utils';
+import {
+  formatHigherTargetLabel,
+  formatLeaderboardPeriod,
+  getLeaderboardRankCounts,
+  getNextHigherTarget,
+  getTiedPeers,
+} from '../utils';
+import { LeaderboardAvatar } from '../components/LeaderboardAvatar';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FriendsLeaderboard'>;
 
@@ -95,13 +102,26 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
     [periodFromBoard]
   );
 
-  // Podium top 3
-  const rank1 = leaderboard.find((e) => e.rank === 1);
-  const rank2 = leaderboard.find((e) => e.rank === 2);
-  const rank3 = leaderboard.find((e) => e.rank === 3);
+  const rankCounts = useMemo(
+    () => getLeaderboardRankCounts(leaderboard),
+    [leaderboard]
+  );
+  const hasTiedRank1 = (rankCounts.get(1) ?? 0) > 1;
+  const hasAnyTie = useMemo(
+    () => Array.from(rankCounts.values()).some((count) => count > 1),
+    [rankCounts]
+  );
 
-  // Ranked list (4+)
-  const restList = leaderboard.filter((e) => e.rank > 3);
+  // Top 3 podium entries & remaining list sliced by position so tied players are never dropped
+  const podiumEntries = useMemo(() => leaderboard.slice(0, 3), [leaderboard]);
+  const podiumOrdered = useMemo(
+    () =>
+      hasTiedRank1
+        ? podiumEntries
+        : [podiumEntries[1], podiumEntries[0], podiumEntries[2]].filter(Boolean),
+    [hasTiedRank1, podiumEntries]
+  );
+  const restList = useMemo(() => leaderboard.slice(3), [leaderboard]);
 
   // Current user entry
   const currentUserInBoard = leaderboard.find((e) => e.isCurrentUser) ?? meFromBoard ?? undefined;
@@ -117,13 +137,20 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
     score: fallbackScore,
     unit: currentUnit,
   };
-  const higherPlayer =
-    currentUserInBoard && currentUserInBoard.rank > 1
-      ? leaderboard.find((e) => e.rank === currentUserInBoard.rank - 1)
-      : undefined;
-  const overtakeDiff = higherPlayer
-    ? Math.max(1, higherPlayer.score - userEntry.score + 1)
-    : 0;
+  const userTiedPeers = useMemo(
+    () => getTiedPeers(leaderboard, currentUserInBoard),
+    [leaderboard, currentUserInBoard]
+  );
+  const higherTarget = useMemo(
+    () => getNextHigherTarget(leaderboard, currentUserInBoard),
+    [leaderboard, currentUserInBoard]
+  );
+  const tieRuleNotice =
+    metric === 'streak'
+      ? 'Khi cùng chuỗi ngày, các thành viên giữ cùng thứ hạng và xếp theo tên A–Z.'
+      : metric === 'steps'
+        ? 'Khi bằng số bước, các thành viên giữ cùng thứ hạng và xếp theo tên A–Z.'
+        : 'Khi bằng điểm, các thành viên giữ cùng thứ hạng và xếp theo tên A–Z.';
 
   // ── Render Loading Skeleton ────────────────────────────────────────────────
   if (isLoading) {
@@ -501,159 +528,167 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
           <>
             {/* ── Top 3 Podium Section ─────────────────────────────────── */}
             <View style={styles.podiumCard}>
-              {/* Rank 2 (Left) */}
-              {rank2 && (
-                <View style={styles.podiumCol}>
-                  <View style={styles.podiumAvatarWrap}>
-                    <View style={styles.podiumAvatarCircle}>
-                      {rank2.avatarUrl ? (
-                        <Image source={{ uri: rank2.avatarUrl }} style={styles.avatarImg} />
-                      ) : (
-                        <UserSingleIcon size={24} color={c.brandPrimary} />
-                      )}
-                    </View>
-                    <View style={styles.podiumRankBadge}>
-                      <AppText variant="labelSm" color={c.textPrimary} style={styles.bold}>2</AppText>
-                    </View>
-                  </View>
-                  <AppText variant="labelMd" color={c.textPrimary} numberOfLines={1} style={[styles.bold, { marginTop: 4 }]}>
-                    {rank2.name}
-                  </AppText>
-                  <View style={styles.metricChip}>
-                    {metric === 'streak' ? (
-                      <FlameIcon size={12} color={c.vipStreak} />
-                    ) : metric === 'steps' ? (
-                      <FootprintsIcon size={12} color={c.vipStreak} />
-                    ) : (
-                      <TrophyIcon size={12} color={c.vipStreak} />
-                    )}
-                    <AppText
-                      variant="labelSm"
-                      color={c.vipStreak}
-                      style={styles.bold}
-                    >
-                      {metric === 'streak'
-                        ? `${rank2.score} ngày`
-                        : metric === 'steps'
-                          ? `${rank2.score.toLocaleString('vi-VN')} bước`
-                          : `${rank2.score.toLocaleString('vi-VN')} đ`}
-                    </AppText>
-                  </View>
-                  <View style={[styles.podiumStand, { height: 48 }]}>
-                    <AppText variant="headlineSm" color={c.textDisabled} style={styles.bold}>#2</AppText>
-                  </View>
-                </View>
-              )}
+              {podiumOrdered.map((entry, idx) => {
+                const isRank1 = entry.rank === 1;
+                const isRank2 = entry.rank === 2;
+                const isTied = (rankCounts.get(entry.rank) ?? 0) > 1;
+                const avatarSize = isRank1 ? (hasTiedRank1 ? 60 : 68) : 56;
+                const standHeight = isRank1 ? 80 : isRank2 ? 48 : 36;
+                const scoreText =
+                  metric === 'streak'
+                    ? `${entry.score} ngày`
+                    : metric === 'steps'
+                      ? `${entry.score.toLocaleString('vi-VN')} bước`
+                      : `${entry.score.toLocaleString('vi-VN')} đ`;
 
-              {/* Rank 1 (Center Hero) */}
-              {rank1 && (
-                <View style={[styles.podiumCol, { marginTop: -16 }]}>
-                  <View style={{ marginBottom: 2 }}>
-                    <CrownIcon size={26} color={c.vipStreak} />
-                  </View>
-                  <View style={styles.podiumAvatarWrap}>
-                    <View style={styles.podiumAvatarHero}>
-                      {rank1.avatarUrl ? (
-                        <Image source={{ uri: rank1.avatarUrl }} style={styles.avatarImg} />
-                      ) : (
-                        <UserSingleIcon size={28} color={c.brandPrimary} />
-                      )}
-                    </View>
-                    <View style={styles.podiumRankHeroBadge}>
-                      <AppText variant="labelSm" color={c.onBrand} style={styles.bold}>1</AppText>
-                    </View>
-                  </View>
-                  <AppText variant="labelLg" color={c.textPrimary} numberOfLines={1} style={[styles.bold, { marginTop: 4 }]}>
-                    {rank1.name}
-                  </AppText>
-                  <View style={[styles.metricChip, { backgroundColor: isDark ? 'rgba(217, 119, 6, 0.25)' : '#FFDCC3' }]}>
-                    {metric === 'streak' ? (
-                      <FlameIcon size={13} color={c.vipStreak} />
-                    ) : metric === 'steps' ? (
-                      <FootprintsIcon size={13} color={c.vipStreak} />
-                    ) : (
-                      <TrophyIcon size={13} color={c.vipStreak} />
+                return (
+                  <View
+                    key={entry.id || `podium-${entry.rank}-${idx}`}
+                    style={[styles.podiumCol, isRank1 && !hasTiedRank1 && { marginTop: -16 }]}
+                  >
+                    {isRank1 && (
+                      <View style={{ marginBottom: 2 }}>
+                        <CrownIcon size={hasTiedRank1 ? 22 : 26} color={c.vipStreak} />
+                      </View>
                     )}
-                    <AppText variant="labelSm" color={c.vipStreak} style={styles.bold}>
-                      {metric === 'streak'
-                        ? `${rank1.score} ngày`
-                        : metric === 'steps'
-                          ? `${rank1.score.toLocaleString('vi-VN')} bước`
-                          : `${rank1.score.toLocaleString('vi-VN')} đ`}
-                    </AppText>
-                  </View>
-                  <View style={[styles.podiumStand, { height: 80, backgroundColor: c.brandSoftTint }]}>
-                    <TrophyIcon size={18} color={c.brandPrimary} />
-                    <AppText variant="labelSm" color={c.brandPrimary} style={[styles.bold, { marginTop: 2 }]}>
-                      Quán quân
-                    </AppText>
-                  </View>
-                </View>
-              )}
-
-              {/* Rank 3 (Right) */}
-              {rank3 && (
-                <View style={styles.podiumCol}>
-                  <View style={styles.podiumAvatarWrap}>
-                    <View style={styles.podiumAvatarCircle}>
-                      {rank3.avatarUrl ? (
-                        <Image source={{ uri: rank3.avatarUrl }} style={styles.avatarImg} />
-                      ) : (
-                        <UserSingleIcon size={24} color={c.brandPrimary} />
-                      )}
+                    <View style={styles.podiumAvatarWrap}>
+                      <LeaderboardAvatar
+                        uri={entry.avatarUrl}
+                        name={entry.name}
+                        size={avatarSize}
+                        isCurrentUser={entry.isCurrentUser}
+                        borderWidth={isRank1 ? 3 : 0}
+                        borderColor={isDark ? 'rgba(217, 119, 6, 0.4)' : '#FFDCC3'}
+                      />
+                      <View
+                        style={
+                          isRank1
+                            ? styles.podiumRankHeroBadge
+                            : isRank2
+                              ? styles.podiumRankBadge
+                              : [
+                                  styles.podiumRankBadge,
+                                  {
+                                    backgroundColor: isDark
+                                      ? 'rgba(217, 119, 6, 0.25)'
+                                      : '#FFDCC3',
+                                  },
+                                ]
+                        }
+                      >
+                        <AppText
+                          variant="labelSm"
+                          color={isRank1 ? c.onBrand : isRank2 ? c.textPrimary : c.vipStreak}
+                          style={styles.bold}
+                        >
+                          {entry.rank}
+                        </AppText>
+                      </View>
                     </View>
-                    <View style={[styles.podiumRankBadge, { backgroundColor: isDark ? 'rgba(217, 119, 6, 0.25)' : '#FFDCC3' }]}>
-                      <AppText variant="labelSm" color={c.vipStreak} style={styles.bold}>3</AppText>
-                    </View>
-                  </View>
-                  <AppText variant="labelMd" color={c.textPrimary} numberOfLines={1} style={[styles.bold, { marginTop: 4 }]}>
-                    {rank3.name}
-                  </AppText>
-                  <View style={styles.metricChip}>
-                    {metric === 'streak' ? (
-                      <FlameIcon size={12} color={c.vipStreak} />
-                    ) : metric === 'steps' ? (
-                      <FootprintsIcon size={12} color={c.brandPrimary} />
-                    ) : (
-                      <TrophyIcon size={12} color={c.vipStreak} />
-                    )}
                     <AppText
-                      variant="labelSm"
-                      color={metric === 'steps' ? c.brandPrimary : c.textSecondary}
-                      style={styles.bold}
+                      variant={isRank1 ? 'labelLg' : 'labelMd'}
+                      color={entry.isCurrentUser ? c.brandPrimary : c.textPrimary}
+                      numberOfLines={1}
+                      style={[styles.bold, { marginTop: 4 }]}
                     >
-                      {metric === 'streak'
-                        ? `${rank3.score} ngày`
-                        : metric === 'steps'
-                          ? `${rank3.score.toLocaleString('vi-VN')} bước`
-                          : `${rank3.score.toLocaleString('vi-VN')} đ`}
+                      {entry.name}
                     </AppText>
+                    <View
+                      style={[
+                        styles.metricChip,
+                        isRank1 && {
+                          backgroundColor: isDark
+                            ? 'rgba(217, 119, 6, 0.25)'
+                            : '#FFDCC3',
+                        },
+                      ]}
+                    >
+                      {metric === 'streak' ? (
+                        <FlameIcon size={isRank1 ? 13 : 12} color={c.vipStreak} />
+                      ) : metric === 'steps' ? (
+                        <FootprintsIcon
+                          size={isRank1 ? 13 : 12}
+                          color={isRank1 || isRank2 ? c.vipStreak : c.brandPrimary}
+                        />
+                      ) : (
+                        <TrophyIcon size={isRank1 ? 13 : 12} color={c.vipStreak} />
+                      )}
+                      <AppText
+                        variant="labelSm"
+                        color={
+                          isRank1 || isRank2
+                            ? c.vipStreak
+                            : metric === 'steps'
+                              ? c.brandPrimary
+                              : c.textSecondary
+                        }
+                        style={styles.bold}
+                      >
+                        {scoreText}
+                      </AppText>
+                    </View>
+                    <View
+                      style={[
+                        styles.podiumStand,
+                        { height: standHeight },
+                        isRank1 && { backgroundColor: c.brandSoftTint },
+                      ]}
+                    >
+                      {isRank1 ? (
+                        <>
+                          <TrophyIcon size={18} color={c.brandPrimary} />
+                          <AppText
+                            variant="labelSm"
+                            color={c.brandPrimary}
+                            style={[styles.bold, { marginTop: 2 }]}
+                          >
+                            {isTied ? 'Đồng #1' : 'Quán quân'}
+                          </AppText>
+                        </>
+                      ) : (
+                        <AppText
+                          variant={isRank2 ? 'headlineSm' : 'labelSm'}
+                          color={c.textDisabled}
+                          style={styles.bold}
+                        >
+                          {isTied ? `Đồng #${entry.rank}` : `#${entry.rank}`}
+                        </AppText>
+                      )}
+                    </View>
                   </View>
-                  <View style={[styles.podiumStand, { height: 36 }]}>
-                    <AppText variant="labelSm" color={c.textDisabled} style={styles.bold}>#3</AppText>
-                  </View>
-                </View>
-              )}
+                );
+              })}
             </View>
+
+            {hasAnyTie && (
+              <View style={styles.tieNoticeBanner}>
+                <InfoIcon size={14} color={c.textSecondary} />
+                <AppText variant="bodySm" color={c.textSecondary} style={styles.tieNoticeText}>
+                  {tieRuleNotice}
+                </AppText>
+              </View>
+            )}
 
             {/* ── Ranked List (Rank 4+) ───────────────────────────────── */}
             {restList.length > 0 && (
               <View style={styles.rankedListCard}>
               {restList.map((entry, index) => {
                 const isHighlightJump = entry.rankChange && entry.rankChange.includes('+2');
+                const isTied = (rankCounts.get(entry.rank) ?? 0) > 1;
+                const isRowHighlighted = Boolean(entry.isCurrentUser || isHighlightJump);
                 return (
-                  <View key={entry.id || index}>
+                  <View key={entry.id || `rank-${entry.rank}-${index}`}>
                     <View
                       style={[
                         styles.rankedRow,
-                        isHighlightJump && { backgroundColor: c.brandSoftTint, borderRadius: 12 },
+                        isRowHighlighted && { backgroundColor: c.brandSoftTint, borderRadius: 12 },
                       ]}
                     >
                       <View style={styles.rankedRowLeft}>
                         <View style={styles.rankNumCol}>
                           <AppText
                             variant="labelMd"
-                            color={isHighlightJump ? c.brandPrimary : c.textSecondary}
+                            color={isRowHighlighted ? c.brandPrimary : c.textSecondary}
                             style={styles.bold}
                           >
                             {entry.rank}
@@ -666,11 +701,12 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                         </View>
 
                         <View style={styles.rankedAvatarWrap}>
-                          {entry.avatarUrl ? (
-                            <Image source={{ uri: entry.avatarUrl }} style={styles.avatarImg} />
-                          ) : (
-                            <UserSingleIcon size={18} color={c.brandPrimary} />
-                          )}
+                          <LeaderboardAvatar
+                            uri={entry.avatarUrl}
+                            name={entry.name}
+                            size={40}
+                            isCurrentUser={entry.isCurrentUser}
+                          />
                           {isHighlightJump && (
                             <View style={styles.pingBadge} />
                           )}
@@ -678,9 +714,21 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
 
                         <View style={styles.rankedInfoCol}>
                           <View style={styles.rankedNameRow}>
-                            <AppText variant="labelMd" color={c.textPrimary} style={styles.bold} numberOfLines={1}>
+                            <AppText
+                              variant="labelMd"
+                              color={entry.isCurrentUser ? c.brandPrimary : c.textPrimary}
+                              style={[styles.bold, { flexShrink: 1 }]}
+                              numberOfLines={1}
+                            >
                               {entry.name}
                             </AppText>
+                            {isTied && (
+                              <View style={styles.tiedPill}>
+                                <AppText variant="labelSm" color={c.textSecondary} style={styles.tiedPillText}>
+                                  Đồng hạng
+                                </AppText>
+                              </View>
+                            )}
                             {isHighlightJump && (
                               <View style={styles.jumpBadge}>
                                 <AppText variant="labelSm" color={c.onBrand} style={{ fontSize: 9, fontWeight: '700' }}>
@@ -705,7 +753,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                         )}
                         <AppText
                           variant="labelMd"
-                          color={isHighlightJump ? c.brandPrimary : c.textPrimary}
+                          color={isRowHighlighted ? c.brandPrimary : c.textPrimary}
                           style={styles.bold}
                         >
                           {metric === 'streak'
@@ -740,9 +788,12 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               </View>
 
               <View style={styles.stickyAvatarWrap}>
-                <View style={styles.stickyAvatarCircle}>
-                  <UserSingleIcon size={18} color={c.brandPrimary} />
-                </View>
+                <LeaderboardAvatar
+                  uri={currentUserInBoard?.avatarUrl}
+                  name={currentUserInBoard?.name || 'Bạn'}
+                  size={38}
+                  isCurrentUser
+                />
                 <View style={styles.stickyStarBadge}>
                   <StarIcon size={8} color={c.onBrand} />
                 </View>
@@ -755,20 +806,24 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   </AppText>
                   <View style={styles.stickyPill}>
                     <AppText variant="labelSm" color={c.brandPrimary} style={styles.bold}>
-                      Hạng của tôi
+                      {userTiedPeers.length > 0 ? `Đồng hạng #${userEntry.rank}` : 'Hạng của tôi'}
                     </AppText>
                   </View>
                 </View>
                 <AppText variant="labelSm" color={c.textSecondary} numberOfLines={1}>
-                  {higherPlayer
-                    ? `Còn ${overtakeDiff.toLocaleString('vi-VN')} ${currentUnit} để vượt ${higherPlayer.name}`
-                    : hasFriendsOnBoard && userEntry.rank === 1
-                      ? 'Bạn đang dẫn đầu bảng xếp hạng!'
-                      : metric === 'streak'
-                        ? streak.todayCompleted
-                          ? 'Hôm nay bạn đã hoàn thành chuỗi ngày'
-                          : 'Đạt mục tiêu hôm nay (≥2 bữa, ±10% calo) để giữ chuỗi'
-                        : 'Mời thêm bạn bè để cùng thi đua'}
+                  {higherTarget
+                    ? `Còn ${higherTarget.diffToOvertake.toLocaleString('vi-VN')} ${currentUnit} để vượt ${formatHigherTargetLabel(higherTarget)}`
+                    : hasFriendsOnBoard && userEntry.rank === 1 && userTiedPeers.length > 0
+                      ? userTiedPeers.length === 1
+                        ? `Đồng hạng #1 cùng ${userTiedPeers[0].name} · +1 ${currentUnit} để dẫn đầu`
+                        : `Đồng hạng #1 cùng ${userTiedPeers.length} bạn · +1 ${currentUnit} để dẫn đầu`
+                      : hasFriendsOnBoard && userEntry.rank === 1
+                        ? 'Bạn đang dẫn đầu bảng xếp hạng!'
+                        : metric === 'streak'
+                          ? streak.todayCompleted
+                            ? 'Hôm nay bạn đã hoàn thành chuỗi ngày'
+                            : 'Đạt mục tiêu hôm nay (≥2 bữa, ±10% calo) để giữ chuỗi'
+                          : 'Mời thêm bạn bè để cùng thi đua'}
                 </AppText>
               </View>
             </View>
@@ -802,9 +857,9 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               <View style={styles.streakPromptLeft}>
                 <FlameIcon size={15} color={c.vipStreak} />
                 <AppText variant="bodySm" color={c.textPrimary} numberOfLines={1}>
-                  {higherPlayer ? (
+                  {higherTarget ? (
                     <>
-                      Còn <AppText variant="bodySm" color={c.vipStreak} style={styles.bold}>{overtakeDiff} ngày</AppText> để vượt {higherPlayer.name}
+                      Còn <AppText variant="bodySm" color={c.vipStreak} style={styles.bold}>{higherTarget.diffToOvertake} ngày</AppText> để vượt {formatHigherTargetLabel(higherTarget)}
                     </>
                   ) : streak.todayCompleted ? (
                     'Hôm nay bạn đã giữ vững chuỗi ngày!'
@@ -831,9 +886,9 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               <View style={styles.streakPromptLeft}>
                 <FootprintsIcon size={15} color={c.brandPrimary} />
                 <AppText variant="bodySm" color={c.textPrimary} numberOfLines={1}>
-                  {higherPlayer ? (
+                  {higherTarget ? (
                     <>
-                      Còn <AppText variant="bodySm" color={c.brandPrimary} style={styles.bold}>{overtakeDiff.toLocaleString('vi-VN')} bước</AppText> để vượt {higherPlayer.name}
+                      Còn <AppText variant="bodySm" color={c.brandPrimary} style={styles.bold}>{higherTarget.diffToOvertake.toLocaleString('vi-VN')} bước</AppText> để vượt {formatHigherTargetLabel(higherTarget)}
                     </>
                   ) : (
                     'Mục tiêu vận động tuần: 50.000 bước'
@@ -1017,12 +1072,28 @@ function createStyles(theme: ThemeContextValue) {
       flexDirection: 'row',
       alignItems: 'flex-end',
       justifyContent: 'space-between',
+      gap: 8,
       marginBottom: s.md,
       shadowColor: c.brandPrimary,
       shadowOffset: { width: 0, height: 6 },
       shadowOpacity: isDark ? 0.2 : 0.06,
       shadowRadius: 16,
       elevation: 3,
+    },
+    tieNoticeBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 8,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      borderRadius: 14,
+      backgroundColor: c.surfaceHigh,
+      marginBottom: s.md,
+    },
+    tieNoticeText: {
+      flex: 1,
+      fontSize: 12,
+      lineHeight: 17,
     },
     podiumCol: {
       flex: 1,
@@ -1148,6 +1219,16 @@ function createStyles(theme: ThemeContextValue) {
       flexDirection: 'row',
       alignItems: 'center',
       gap: 6,
+    },
+    tiedPill: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 6,
+      backgroundColor: c.surfaceHigh,
+    },
+    tiedPillText: {
+      fontSize: 10,
+      fontWeight: '600',
     },
     jumpBadge: {
       paddingHorizontal: 5,

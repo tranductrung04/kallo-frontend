@@ -413,10 +413,11 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
           setIsLeaderboardLoading(true);
           setLeaderboardError(null);
           const res = await getFriendsLeaderboardApi(toBackendLeaderboardMetric(metric));
+          const currentUserId = activeUserId ?? res.me?.userId ?? null;
           const entries = (Array.isArray(res.entries) ? res.entries : []).map((entry) =>
-            mapLeaderboardEntryFromApi(entry, metric, activeUserId)
+            mapLeaderboardEntryFromApi(entry, metric, currentUserId)
           );
-          const me = res.me ? mapLeaderboardEntryFromApi(res.me, metric, activeUserId) : null;
+          const me = res.me ? mapLeaderboardEntryFromApi(res.me, metric, currentUserId) : null;
           setLeaderboards((prev) => ({
             ...prev,
             [metric]: {

@@ -47,6 +47,11 @@ import {
 } from '../components';
 import { prefetchActivityTypesImages, useActivity } from '@/features/activity';
 import { useGamification } from '@/features/gamification';
+import {
+  formatHigherTargetLabel,
+  getNextHigherTarget,
+  getTiedPeers,
+} from '@/features/gamification/utils';
 import { formatNumber, todayKey } from '../utils';
 import { formatHeaderDate, formatWeightDate, getWeekDays } from './HomeDashboard/dateUtils';
 import { createStyles } from './HomeDashboard/HomeDashboardScreen.styles';
@@ -109,16 +114,16 @@ export function HomeDashboardScreen({ navigation }: Props) {
     [pointsLeaderboard, pointsMe]
   );
   const userRank = userRankEntry ? userRankEntry.rank : null;
+  const userTiedPeers = useMemo(
+    () => getTiedPeers(pointsLeaderboard, userRankEntry),
+    [pointsLeaderboard, userRankEntry]
+  );
+  const isUserTied = userTiedPeers.length > 0;
 
-  const higherPlayer = useMemo(() => {
-    if (!userRankEntry || userRankEntry.rank <= 1) return null;
-    return pointsLeaderboard.find((e) => e.rank === userRankEntry.rank - 1);
-  }, [userRankEntry, pointsLeaderboard]);
-
-  const pointsToOvertake = useMemo(() => {
-    if (!higherPlayer || !userRankEntry) return 0;
-    return Math.max(1, higherPlayer.score - userRankEntry.score + 1);
-  }, [higherPlayer, userRankEntry]);
+  const higherTarget = useMemo(
+    () => getNextHigherTarget(pointsLeaderboard, userRankEntry),
+    [pointsLeaderboard, userRankEntry]
+  );
 
   const [healthProfile, setHealthProfile] = useState<HealthProfileResponse | null>(null);
 
@@ -1121,7 +1126,11 @@ export function HomeDashboardScreen({ navigation }: Props) {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <View style={[styles.gameHubStandingPill, { backgroundColor: colors.brandSoftTint }]}>
                           <AppText variant="labelSm" color={colors.brandPrimary} style={{ fontSize: 10, fontWeight: '700' }}>
-                            {userRank ? `Hạng #${userRank}` : 'Chưa có hạng'}
+                            {userRank
+                              ? isUserTied
+                                ? `Đồng hạng #${userRank}`
+                                : `Hạng #${userRank}`
+                              : 'Chưa có hạng'}
                           </AppText>
                         </View>
                       </View>
@@ -1157,13 +1166,17 @@ export function HomeDashboardScreen({ navigation }: Props) {
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
                         Mở khóa huy hiệu để tích điểm lên BXH
                       </AppText>
+                    ) : userRank === 1 && isUserTied ? (
+                      <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
+                        Đồng hạng #1 · Cần +1 đ để bứt phá!
+                      </AppText>
                     ) : userRank === 1 ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
                         Bạn đang dẫn đầu BXH! 👑
                       </AppText>
-                    ) : higherPlayer ? (
+                    ) : higherTarget ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Còn <AppText variant="caption" color={colors.textPrimary} style={{ fontWeight: '700' }}>{pointsToOvertake} đ</AppText> để vượt {higherPlayer.name}
+                        Còn <AppText variant="caption" color={colors.textPrimary} style={{ fontWeight: '700' }}>{higherTarget.diffToOvertake.toLocaleString('vi-VN')} đ</AppText> để vượt {formatHigherTargetLabel(higherTarget)}
                       </AppText>
                     ) : (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>

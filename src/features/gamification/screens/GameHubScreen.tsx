@@ -16,20 +16,27 @@ import {
   FlameIcon,
   GamepadIcon,
   GearSettingsIcon,
+  InfoIcon,
   LightningBoltIcon,
   MailInboxIcon,
   TrophyIcon,
   TrendingUpIcon,
   UserPlusIcon,
-  UserSingleIcon,
   UsersIcon,
 } from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useGamification } from '../GamificationProvider';
-import { getBadgeVisualConfig } from '../utils';
+import {
+  formatHigherTargetLabel,
+  getBadgeVisualConfig,
+  getLeaderboardRankCounts,
+  getNextHigherTarget,
+  getTiedPeers,
+} from '../utils';
 import { BadgeIcon } from '../components/BadgeIcon';
 import { BadgeStatusPin } from '../components/BadgeStatusPin';
+import { LeaderboardAvatar } from '../components/LeaderboardAvatar';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameHub'>;
 
@@ -85,19 +92,32 @@ export function GameHubScreen({ navigation }: Props) {
   const userRank = userRankEntry ? userRankEntry.rank : null;
   const currentPoints = userPoints ?? 0;
 
-  // Dynamic overtake message calculation
-  const higherPlayer = useMemo(() => {
-    if (!userRankEntry || userRankEntry.rank <= 1) return null;
-    return pointsLeaderboard.find((e) => e.rank === userRankEntry.rank - 1);
-  }, [userRankEntry, pointsLeaderboard]);
+  const rankCounts = useMemo(
+    () => getLeaderboardRankCounts(pointsLeaderboard),
+    [pointsLeaderboard]
+  );
+  const userTiedPeers = useMemo(
+    () => getTiedPeers(pointsLeaderboard, userRankEntry),
+    [pointsLeaderboard, userRankEntry]
+  );
+  const isUserTied = userTiedPeers.length > 0;
 
-  const pointsToOvertake = useMemo(() => {
-    if (!higherPlayer || !userRankEntry) return 0;
-    return Math.max(1, higherPlayer.score - userRankEntry.score + 1);
-  }, [higherPlayer, userRankEntry]);
+  // Dynamic overtake message calculation (handles competition ranking skips like 1, 1, 3)
+  const higherTarget = useMemo(
+    () => getNextHigherTarget(pointsLeaderboard, userRankEntry),
+    [pointsLeaderboard, userRankEntry]
+  );
 
-  // Top leaderboard entries from real data
+  // Top leaderboard entries from real data (backend tie-breaker order preserved)
   const topEntries = useMemo(() => pointsLeaderboard.slice(0, 3), [pointsLeaderboard]);
+  const hasTieInTop = useMemo(
+    () => topEntries.some((e) => (rankCounts.get(e.rank) ?? 0) > 1),
+    [topEntries, rankCounts]
+  );
+  const isCurrentUserInTop = useMemo(
+    () => topEntries.some((e) => e.isCurrentUser),
+    [topEntries]
+  );
 
   // Badges: prioritize unlocked first, then locked
   const unlockedBadges = useMemo(() => badges.filter((b) => b.isUnlocked), [badges]);
@@ -210,7 +230,11 @@ export function GameHubScreen({ navigation }: Props) {
                   {userRank ? `#${userRank}` : '—'}
                 </AppText>
                 <AppText variant="bodySm" color={c.textSecondary} style={styles.heroRankSubtitle}>
-                  {userRank ? 'trong nhóm bạn bè' : 'Chưa có thứ hạng'}
+                  {userRank
+                    ? isUserTied
+                      ? 'đồng hạng trong nhóm bạn bè'
+                      : 'trong nhóm bạn bè'
+                    : 'Chưa có thứ hạng'}
                 </AppText>
               </View>
             </View>
@@ -231,13 +255,17 @@ export function GameHubScreen({ navigation }: Props) {
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
                   Hoàn thành mục tiêu và nhận huy hiệu để lên hạng
                 </AppText>
+              ) : userRank === 1 && isUserTied ? (
+                <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
+                  Đồng hạng #1 · Cần +1 đ để bứt phá!
+                </AppText>
               ) : userRank === 1 ? (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
                   Bạn đang dẫn đầu Bảng xếp hạng! 👑
                 </AppText>
-              ) : higherPlayer ? (
+              ) : higherTarget ? (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
-                  Còn <AppText variant="bodySm" color={c.textPrimary} style={styles.bold}>{pointsToOvertake} đ</AppText> để vượt {higherPlayer.name}
+                  Còn <AppText variant="bodySm" color={c.textPrimary} style={styles.bold}>{higherTarget.diffToOvertake.toLocaleString('vi-VN')} đ</AppText> để vượt {formatHigherTargetLabel(higherTarget)}
                 </AppText>
               ) : (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
@@ -291,6 +319,7 @@ export function GameHubScreen({ navigation }: Props) {
                 const isRank1 = entry.rank === 1;
                 const isRank2 = entry.rank === 2;
                 const isUser = entry.isCurrentUser;
+                const isTied = (rankCounts.get(entry.rank) ?? 0) > 1;
 
                 const podiumBg = isRank1
                   ? (isDark ? 'rgba(245, 158, 11, 0.22)' : '#FEF3C7')
@@ -311,7 +340,7 @@ export function GameHubScreen({ navigation }: Props) {
                     : (isDark ? '#D97706' : '#CA8A04');
 
                 return (
-                  <React.Fragment key={entry.id || `rank-${entry.rank}`}>
+                  <React.Fragment key={entry.id || `rank-${entry.rank}-${index}`}>
                     {index > 0 && <View style={styles.divider} />}
                     <View style={[styles.leaderboardRow, isRank1 && styles.leaderboardRowRank1]}>
                       <View style={styles.leaderboardRowLeft}>
@@ -319,22 +348,12 @@ export function GameHubScreen({ navigation }: Props) {
                           <TrophyIcon size={16} color={trophyColor} />
                         </View>
                         <View style={styles.avatarWrap}>
-                          {entry.avatarUrl ? (
-                            <Image source={{ uri: entry.avatarUrl }} style={styles.leaderboardAvatar} />
-                          ) : (
-                            <View
-                              style={[
-                                styles.leaderboardAvatar,
-                                {
-                                  backgroundColor: c.surfaceHigh,
-                                  alignItems: 'center',
-                                  justifyContent: 'center',
-                                },
-                              ]}
-                            >
-                              <AppText style={{ fontSize: 16 }}>{entry.avatarGlyph || '👤'}</AppText>
-                            </View>
-                          )}
+                          <LeaderboardAvatar
+                            uri={entry.avatarUrl}
+                            name={entry.name}
+                            size={40}
+                            isCurrentUser={isUser}
+                          />
                           <View style={[styles.rankMiniPill, { backgroundColor: miniPillBg }]}>
                             <AppText variant="labelSm" color={c.onBrand} style={styles.rankMiniText}>
                               {entry.rank}
@@ -346,18 +365,24 @@ export function GameHubScreen({ navigation }: Props) {
                             <AppText
                               variant="bodyMd"
                               color={isUser ? c.brandPrimary : c.textPrimary}
-                              style={isRank1 || isUser ? styles.bold : styles.semiBold}
+                              style={[isRank1 || isUser ? styles.bold : styles.semiBold, { flexShrink: 1 }]}
                               numberOfLines={1}
                             >
                               {entry.name}
                             </AppText>
-                            {isRank1 && (
+                            {isRank1 ? (
                               <View style={styles.winnerTag}>
                                 <AppText variant="labelSm" color={c.vipStreak} style={styles.winnerTagText}>
-                                  {entry.tag || 'Quán quân'}
+                                  {isTied ? 'Đồng hạng 1' : (entry.tag || 'Quán quân')}
                                 </AppText>
                               </View>
-                            )}
+                            ) : isTied ? (
+                              <View style={styles.tiedTag}>
+                                <AppText variant="labelSm" color={c.textSecondary} style={styles.tiedTagText}>
+                                  Đồng hạng
+                                </AppText>
+                              </View>
+                            ) : null}
                           </View>
                           <AppText variant="labelSm" color={c.textDisabled}>
                             {entry.subtitle ?? (entry.streakDays ? `Chuỗi ${entry.streakDays} ngày` : 'Thành viên')}
@@ -377,8 +402,8 @@ export function GameHubScreen({ navigation }: Props) {
               })
             )}
 
-            {/* User Highlight Row (displayed when user rank is outside top 3) */}
-            {userRankEntry && userRankEntry.rank > 3 && (
+            {/* User Highlight Row (displayed when user is outside top 3 preview entries) */}
+            {userRankEntry && !isCurrentUserInTop && (
               <View style={styles.userHighlightRow}>
                 <View style={styles.leaderboardRowLeft}>
                   <View style={styles.userRankCircle}>
@@ -386,23 +411,36 @@ export function GameHubScreen({ navigation }: Props) {
                       {userRankEntry.rank}
                     </AppText>
                   </View>
-                  <View style={styles.userIconCircle}>
-                    <UserSingleIcon size={16} color={c.onBrand} />
-                  </View>
+                  <LeaderboardAvatar
+                    uri={userRankEntry.avatarUrl}
+                    name={userRankEntry.name}
+                    size={32}
+                    isCurrentUser
+                  />
                   <View style={styles.playerInfo}>
-                    <AppText variant="bodyMd" color={c.brandPrimary} style={styles.bold}>
-                      Bạn (Tôi)
+                    <AppText variant="bodyMd" color={c.brandPrimary} style={styles.bold} numberOfLines={1}>
+                      {userRankEntry.name}
                     </AppText>
                     <View style={styles.userDeltaRow}>
                       <TrendingUpIcon size={13} color={c.brandPrimary} />
                       <AppText variant="labelSm" color={c.brandPrimary} style={[styles.semiBold, { marginLeft: 3 }]}>
-                        {userRankEntry.rankChange || '+1 hôm nay'}
+                        {userRankEntry.rankChange ||
+                          (isUserTied ? `Đồng hạng #${userRankEntry.rank}` : 'Thứ hạng hiện tại')}
                       </AppText>
                     </View>
                   </View>
                 </View>
                 <AppText variant="labelLg" color={c.brandPrimary} style={styles.bold}>
                   {(userRankEntry.score ?? currentPoints).toLocaleString('vi-VN')} đ
+                </AppText>
+              </View>
+            )}
+
+            {hasTieInTop && (
+              <View style={styles.tieNoteRow}>
+                <InfoIcon size={13} color={c.textDisabled} />
+                <AppText variant="labelSm" color={c.textDisabled} style={styles.tieNoteText}>
+                  Khi bằng điểm, cùng thứ hạng và xếp theo tên A–Z
                 </AppText>
               </View>
             )}
@@ -876,6 +914,29 @@ function createStyles(theme: ThemeContextValue) {
     winnerTagText: {
       fontSize: 10,
       fontWeight: '700',
+    },
+    tiedTag: {
+      paddingHorizontal: 6,
+      paddingVertical: 1,
+      borderRadius: 8,
+      backgroundColor: c.surfaceHigh,
+    },
+    tiedTagText: {
+      fontSize: 10,
+      fontWeight: '600',
+    },
+    tieNoteRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 6,
+      marginTop: 10,
+      paddingTop: 10,
+      borderTopWidth: 1,
+      borderTopColor: c.surfaceHigh,
+    },
+    tieNoteText: {
+      flex: 1,
+      fontSize: 11,
     },
     userHighlightRow: {
       flexDirection: 'row',
