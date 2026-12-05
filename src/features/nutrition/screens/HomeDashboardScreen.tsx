@@ -1159,7 +1159,7 @@ export function HomeDashboardScreen({ navigation }: Props) {
                       </AppText>
                     ) : userRank === 1 ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Bạn đang dẫn đầu BXH tuần này! 👑
+                        Bạn đang dẫn đầu BXH! 👑
                       </AppText>
                     ) : higherPlayer ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>

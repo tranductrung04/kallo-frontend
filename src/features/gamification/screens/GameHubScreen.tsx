@@ -28,7 +28,7 @@ import {
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useGamification } from '../GamificationProvider';
-import { formatLeaderboardPeriod, getBadgeVisualConfig } from '../utils';
+import { getBadgeVisualConfig } from '../utils';
 import { BadgeIcon } from '../components/BadgeIcon';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameHub'>;
@@ -51,7 +51,6 @@ export function GameHubScreen({ navigation }: Props) {
     badges,
     getLeaderboard,
     getLeaderboardMe,
-    getLeaderboardPeriod,
   } = useGamification();
   const [refreshing, setRefreshing] = useState(false);
 
@@ -82,7 +81,6 @@ export function GameHubScreen({ navigation }: Props) {
 
   const pointsLeaderboard = getLeaderboard('points');
   const pointsMe = getLeaderboardMe('points');
-  const pointsPeriod = getLeaderboardPeriod('points');
   const userRankEntry = pointsLeaderboard.find((e) => e.isCurrentUser) ?? pointsMe ?? undefined;
   const userRank = userRankEntry ? userRankEntry.rank : null;
   const currentPoints = userPoints ?? 0;
@@ -97,12 +95,6 @@ export function GameHubScreen({ navigation }: Props) {
     if (!higherPlayer || !userRankEntry) return 0;
     return Math.max(1, higherPlayer.score - userRankEntry.score + 1);
   }, [higherPlayer, userRankEntry]);
-
-  // Current weekly period (Monday to Sunday)
-  const weekPeriodStr = useMemo(() => {
-    const { weekRangeStr } = formatLeaderboardPeriod(pointsPeriod);
-    return `Kỳ xếp hạng: Tuần ${weekRangeStr}`;
-  }, [pointsPeriod]);
 
   // Top leaderboard entries from real data
   const topEntries = useMemo(() => pointsLeaderboard.slice(0, 3), [pointsLeaderboard]);
@@ -211,7 +203,7 @@ export function GameHubScreen({ navigation }: Props) {
           <View style={styles.heroTopRow}>
             <View>
               <AppText variant="labelSm" color={c.textDisabled} style={styles.heroRankLabel}>
-                HẠNG TUẦN NÀY
+                XẾP HẠNG HIỆN TẠI
               </AppText>
               <View style={styles.heroRankValueRow}>
                 <AppText variant="headlineLg" color={c.brandPrimary} style={styles.heroRankNumber}>
@@ -241,7 +233,7 @@ export function GameHubScreen({ navigation }: Props) {
                 </AppText>
               ) : userRank === 1 ? (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
-                  Bạn đang dẫn đầu Bảng xếp hạng tuần này! 👑
+                  Bạn đang dẫn đầu Bảng xếp hạng! 👑
                 </AppText>
               ) : higherPlayer ? (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
@@ -265,7 +257,7 @@ export function GameHubScreen({ navigation }: Props) {
 
           <View style={styles.heroPeriodRow}>
             <AppText variant="labelSm" color={c.textDisabled}>
-              {weekPeriodStr}
+              Bảng xếp hạng tổng điểm tích lũy
             </AppText>
             <View style={styles.pulseDot} />
           </View>

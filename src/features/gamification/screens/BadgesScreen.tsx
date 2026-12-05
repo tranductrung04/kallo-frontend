@@ -360,6 +360,16 @@ export function BadgesScreen({ navigation, hideTopBar }: BadgesScreenProps) {
             Huy hiệu
           </AppText>
         </View>
+
+        <View
+          style={[styles.headerBadgePointsPill, { backgroundColor: c.vipStreakBg }]}
+          accessibilityLabel={`Tổng điểm huy hiệu: ${totalBadgePoints.toLocaleString('vi-VN')} điểm`}
+        >
+          <StarIcon size={14} color={c.vipStreak} />
+          <AppText variant="labelMd" color={c.vipStreak} style={styles.boldText}>
+            {totalBadgePoints.toLocaleString('vi-VN')} đ
+          </AppText>
+        </View>
       </View>
 
       {content}

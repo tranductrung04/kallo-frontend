@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { api } from '@/services/api/client';
-import type { GameSettings, UserSearchResult } from './types';
+import type { BadgeRuleType, GameSettings, UserSearchResult } from './types';
 
 export type StreakResponse = {
   currentStreak: number;
@@ -45,7 +45,8 @@ export type BadgeApiResponse = {
   id: string;
   name: string;
   description: string;
-  iconKey: string | null;
+  ruleType: BadgeRuleType;
+  threshold: number | null;
   points: number;
   earned: boolean;
   earnedAt: string | null;
@@ -70,7 +71,7 @@ export type LeaderboardApiResponse = {
   period: {
     from: string;
     to: string;
-  };
+  } | null;
   me: LeaderboardEntryApiResponse;
   entries: LeaderboardEntryApiResponse[];
 };

@@ -50,6 +50,7 @@ import type {
 import {
   BADGE_VISUAL_BY_ICON_KEY,
   buildLeaderboard,
+  formatBadgeCondition,
   formatBadgeEarnedDate,
   INITIAL_BADGES,
   INITIAL_FRIENDS,
@@ -60,7 +61,7 @@ import {
   resolveCanonicalBadgeIconKey,
 } from './utils';
 
-const STORAGE_KEY_PREFIX = IS_DEMO_MODE ? '@kallo/gamification-demo-v2' : '@kallo/gamification-prod-v2';
+const STORAGE_KEY_PREFIX = IS_DEMO_MODE ? '@kallo/gamification-demo-v3' : '@kallo/gamification-prod-v3';
 
 const createInitialStreak = (): StreakInfo => (IS_DEMO_MODE ? DEMO_STREAK : INITIAL_STREAK);
 const createInitialBadges = (): Badge[] => (IS_DEMO_MODE ? INITIAL_BADGES : []);
@@ -85,7 +86,9 @@ function mapBadgeFromApi(item: BadgeApiResponse): Badge {
     id: item.id,
     title: item.name,
     description: item.description,
-    iconKey: item.iconKey,
+    ruleType: item.ruleType,
+    threshold: item.threshold ?? null,
+    condition: formatBadgeCondition(item.ruleType, item.threshold),
     iconGlyph: '🏆',
     points: item.points,
     isUnlocked: item.earned,
@@ -119,7 +122,7 @@ function mapLeaderboardEntryFromApi(
       : metric === 'steps'
       ? 'Tuần này'
       : isCurrentUser
-      ? 'Điểm tích lũy tuần'
+      ? 'Tổng điểm tích lũy'
       : 'Thành viên';
 
   return {
@@ -791,7 +794,12 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
               version: 1,
               ts: new Date().toISOString(),
               payload: {
-                badge: { id: b.id, name: b.title, iconKey: b.iconKey ?? null },
+                badge: {
+                  id: b.id,
+                  name: b.title,
+                  ruleType: b.ruleType,
+                  threshold: b.threshold ?? null,
+                },
                 badgeTitle: b.title,
                 iconGlyph: b.iconGlyph,
                 points: b.points ?? 0,

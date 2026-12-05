@@ -38,6 +38,7 @@ export function BadgeDetailBottomSheet({
   if (!badge) return null;
 
   const visuals = getBadgeVisualConfig(badge);
+  const conditionText = visuals.condition;
 
   const renderBadgeIcon = () => {
     const iconColor = badge.isUnlocked ? '#FFFFFF' : c.textDisabled;
@@ -178,19 +179,18 @@ export function BadgeDetailBottomSheet({
                       <TargetIcon size={18} color={c.brandPrimary} />
                     </View>
                     <AppText variant="labelSm" color={c.textSecondary} style={styles.infoCardLabel}>
-                      {badge.condition ? 'ĐIỀU KIỆN' : 'TRẠNG THÁI'}
+                      {conditionText ? 'ĐIỀU KIỆN' : 'TRẠNG THÁI'}
                     </AppText>
                     <AppText
                       variant="labelMd"
                       color={c.textPrimary}
                       style={styles.boldText}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
-                      {badge.condition
-                        ? visuals.condition
-                        : badge.isUnlocked
+                      {conditionText ||
+                        (badge.isUnlocked
                           ? (badge.unlockedAt || 'Đã đạt')
-                          : 'Chưa mở khóa'}
+                          : 'Chưa mở khóa')}
                     </AppText>
                   </View>
 

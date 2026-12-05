@@ -256,7 +256,7 @@ export function GameSettingsScreen({ navigation }: Props) {
                 Chia sẻ điểm tích lũy
               </AppText>
               <AppText variant="caption" color={c.textSecondary}>
-                Hiển thị điểm tích lũy tuần trên bảng xếp hạng
+                Hiển thị tổng điểm tích lũy trên bảng xếp hạng
               </AppText>
             </View>
             <AppSwitch

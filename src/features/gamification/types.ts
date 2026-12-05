@@ -13,26 +13,41 @@ export type StreakInfo = {
 
 export type BadgeCategory = 'streak' | 'nutrition' | 'activity' | 'milestone';
 
+export type BadgeRuleType =
+  | 'FIRST_LOG'
+  | 'STREAK_DAYS'
+  | 'FRIENDS_COUNT'
+  | 'MEALS_LOGGED'
+  | 'WATER_GOAL_DAYS'
+  | 'CALORIE_GOAL_DAYS'
+  | 'WORKOUTS_LOGGED'
+  | 'ACTIVE_MINUTES_TOTAL'
+  | 'WEIGHT_LOGS_COUNT'
+  | 'TOTAL_POINTS'
+  | 'MEAL_PLANS_CREATED';
+
 export type BadgeIconName =
   | 'book-open'
   | 'flame'
   | 'users'
-  | 'calendar'
-  | 'trophy'
-  | 'crown'
-  | 'badge-check'
-  | 'target'
+  | 'utensils'
   | 'droplets'
-  | 'dumbbell';
+  | 'target'
+  | 'dumbbell'
+  | 'clock'
+  | 'scale'
+  | 'trophy'
+  | 'clipboard-list';
 
 export type Badge = {
   id: string;
   title: string;
   description: string;
   category?: BadgeCategory;
+  ruleType?: BadgeRuleType;
+  threshold?: number | null;
   isUnlocked: boolean;
   unlockedAt?: string;
-  iconKey?: string | null;
   iconGlyph: string;
   points: number;
   condition?: string;

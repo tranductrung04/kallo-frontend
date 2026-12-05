@@ -12,10 +12,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '@/components/common';
 import {
-  CalendarIcon,
   CheckIcon,
   ChevronLeftIcon,
-  ClockIcon,
   CrownIcon,
   FlameIcon,
   FootprintsIcon,
@@ -88,8 +86,8 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
   const hasFriendsOnBoard = leaderboard.some((e) => !e.isCurrentUser);
   const isEmpty = !hasFriendsOnBoard;
 
-  // Current weekly period (Monday to Sunday) & remaining days
-  const { weekRangeStr, daysLeftInWeek } = useMemo(
+  // Current weekly period (Monday to Sunday) for steps
+  const { weekRangeStr } = useMemo(
     () => formatLeaderboardPeriod(periodFromBoard),
     [periodFromBoard]
   );
@@ -304,19 +302,19 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
 
-        {/* ── Banner: Timing or Streak / Steps Spotlight ─────────────────────── */}
+        {/* ── Banner: Points / Streak / Steps Spotlight ──────────────────────── */}
         {metric === 'points' ? (
           <View style={styles.cycleBanner}>
             <View style={styles.cycleBannerLeft}>
-              <CalendarIcon size={16} color={c.brandPrimary} />
+              <TrophyIcon size={16} color={c.brandPrimary} />
               <AppText variant="labelMd" color={c.textPrimary} style={styles.bold}>
-                Tuần này · {weekRangeStr}
+                Tổng điểm tích lũy
               </AppText>
             </View>
             <View style={styles.cycleResetChip}>
-              <ClockIcon size={13} color={c.vipStreak} />
+              <StarIcon size={13} color={c.vipStreak} />
               <AppText variant="bodySm" color={c.textSecondary} style={{ fontSize: 12 }}>
-                Đặt lại vào Thứ Hai
+                Tích lũy toàn thời gian
               </AppText>
             </View>
           </View>
@@ -328,7 +326,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               </View>
               <View style={styles.spotlightInfo}>
                 <AppText variant="labelMd" color={c.textPrimary} style={styles.bold}>
-                  Giữ lửa chuỗi ngày tuần này
+                  Giữ lửa chuỗi ngày mỗi ngày
                 </AppText>
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
                   Hoàn thành mục tiêu trước 23:59 mỗi ngày
@@ -337,7 +335,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
             </View>
             <View style={styles.spotlightChip}>
               <AppText variant="labelSm" color={c.brandPrimary} style={styles.bold}>
-                {daysLeftInWeek === 0 ? 'Ngày cuối tuần' : `Còn ${daysLeftInWeek} ngày`}
+                {streak.todayCompleted ? 'Đã giữ hôm nay' : 'Cần ghi hôm nay'}
               </AppText>
             </View>
           </View>

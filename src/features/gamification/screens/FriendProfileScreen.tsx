@@ -158,7 +158,7 @@ export function FriendProfileScreen({ route, navigation }: Props) {
             <TrophyIcon size={26} color={c.brandPrimary} />
             <View style={styles.statLabelWrap}>
               <AppText variant="caption" color={c.textSecondary} align="center">
-                Điểm tuần
+                Tổng điểm
               </AppText>
             </View>
             <AppText

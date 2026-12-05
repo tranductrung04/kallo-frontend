@@ -1,6 +1,7 @@
 import type {
   Badge,
   BadgeIconName,
+  BadgeRuleType,
   Friend,
   FriendRequest,
   GameSettings,
@@ -36,6 +37,20 @@ export interface BadgeVisualConfig {
 
 type BadgePalette = Omit<BadgeVisualConfig, 'condition' | 'pointsText'>;
 
+export const BADGE_ICON_BY_RULE_TYPE: Record<BadgeRuleType, BadgeIconName> = {
+  FIRST_LOG: 'book-open',
+  STREAK_DAYS: 'flame',
+  FRIENDS_COUNT: 'users',
+  MEALS_LOGGED: 'utensils',
+  WATER_GOAL_DAYS: 'droplets',
+  CALORIE_GOAL_DAYS: 'target',
+  WORKOUTS_LOGGED: 'dumbbell',
+  ACTIVE_MINUTES_TOTAL: 'clock',
+  WEIGHT_LOGS_COUNT: 'scale',
+  TOTAL_POINTS: 'trophy',
+  MEAL_PLANS_CREATED: 'clipboard-list',
+};
+
 export const BADGE_VISUAL_BY_ICON_KEY: Record<BadgeIconName, BadgePalette> = {
   'book-open': {
     iconName: 'book-open',
@@ -53,22 +68,6 @@ export const BADGE_VISUAL_BY_ICON_KEY: Record<BadgeIconName, BadgePalette> = {
     glowColor: 'rgba(249, 115, 22, 0.35)',
     glyph: '🔥',
   },
-  calendar: {
-    iconName: 'calendar',
-    primaryColor: '#10B981',
-    secondaryColor: '#059669',
-    darkCanvasColor: '#065F46',
-    glowColor: 'rgba(16, 185, 129, 0.35)',
-    glyph: '📅',
-  },
-  crown: {
-    iconName: 'crown',
-    primaryColor: '#E11D48',
-    secondaryColor: '#BE123C',
-    darkCanvasColor: '#881337',
-    glowColor: 'rgba(225, 29, 72, 0.35)',
-    glyph: '👑',
-  },
   users: {
     iconName: 'users',
     primaryColor: '#8B5CF6',
@@ -77,29 +76,13 @@ export const BADGE_VISUAL_BY_ICON_KEY: Record<BadgeIconName, BadgePalette> = {
     glowColor: 'rgba(139, 92, 246, 0.35)',
     glyph: '👥',
   },
-  trophy: {
-    iconName: 'trophy',
-    primaryColor: '#F59E0B',
-    secondaryColor: '#D97706',
-    darkCanvasColor: '#78350F',
-    glowColor: 'rgba(245, 158, 11, 0.35)',
-    glyph: '🏆',
-  },
-  'badge-check': {
-    iconName: 'badge-check',
-    primaryColor: '#6366F1',
-    secondaryColor: '#4338CA',
-    darkCanvasColor: '#312E81',
-    glowColor: 'rgba(99, 102, 241, 0.35)',
-    glyph: '⭐',
-  },
-  target: {
-    iconName: 'target',
-    primaryColor: '#14B8A6',
-    secondaryColor: '#0D9488',
-    darkCanvasColor: '#115E59',
-    glowColor: 'rgba(20, 184, 166, 0.35)',
-    glyph: '🎯',
+  utensils: {
+    iconName: 'utensils',
+    primaryColor: '#22C55E',
+    secondaryColor: '#16A34A',
+    darkCanvasColor: '#166534',
+    glowColor: 'rgba(34, 197, 94, 0.35)',
+    glyph: '🍽️',
   },
   droplets: {
     iconName: 'droplets',
@@ -109,6 +92,14 @@ export const BADGE_VISUAL_BY_ICON_KEY: Record<BadgeIconName, BadgePalette> = {
     glowColor: 'rgba(14, 165, 233, 0.35)',
     glyph: '💧',
   },
+  target: {
+    iconName: 'target',
+    primaryColor: '#14B8A6',
+    secondaryColor: '#0D9488',
+    darkCanvasColor: '#115E59',
+    glowColor: 'rgba(20, 184, 166, 0.35)',
+    glyph: '🎯',
+  },
   dumbbell: {
     iconName: 'dumbbell',
     primaryColor: '#EC4899',
@@ -117,39 +108,79 @@ export const BADGE_VISUAL_BY_ICON_KEY: Record<BadgeIconName, BadgePalette> = {
     glowColor: 'rgba(236, 72, 153, 0.35)',
     glyph: '🏋️',
   },
+  clock: {
+    iconName: 'clock',
+    primaryColor: '#6366F1',
+    secondaryColor: '#4338CA',
+    darkCanvasColor: '#312E81',
+    glowColor: 'rgba(99, 102, 241, 0.35)',
+    glyph: '⏱️',
+  },
+  scale: {
+    iconName: 'scale',
+    primaryColor: '#E11D48',
+    secondaryColor: '#BE123C',
+    darkCanvasColor: '#881337',
+    glowColor: 'rgba(225, 29, 72, 0.35)',
+    glyph: '⚖️',
+  },
+  trophy: {
+    iconName: 'trophy',
+    primaryColor: '#F59E0B',
+    secondaryColor: '#D97706',
+    darkCanvasColor: '#78350F',
+    glowColor: 'rgba(245, 158, 11, 0.35)',
+    glyph: '🏆',
+  },
+  'clipboard-list': {
+    iconName: 'clipboard-list',
+    primaryColor: '#10B981',
+    secondaryColor: '#059669',
+    darkCanvasColor: '#065F46',
+    glowColor: 'rgba(16, 185, 129, 0.35)',
+    glyph: '📋',
+  },
 };
 
-const LEGACY_BADGE_ICON_ALIASES: Record<string, BadgeIconName> = {
-  'first-log': 'book-open',
-  'streak-7': 'flame',
-  'streak-30': 'calendar',
-  'streak-100': 'crown',
-  'first-friend': 'users',
-  'weight-goal-reached': 'target',
-  local_fire_department: 'flame',
-  water_drop: 'droplets',
-  emoji_events: 'trophy',
-  military_tech: 'crown',
-  verified: 'badge-check',
-  restaurant: 'book-open',
-  directions_run: 'dumbbell',
-};
+export function formatBadgeCondition(
+  ruleType?: BadgeRuleType,
+  threshold?: number | null
+): string {
+  if (!ruleType) return '';
+  const n = typeof threshold === 'number' && threshold > 0 ? threshold : null;
+  switch (ruleType) {
+    case 'FIRST_LOG':
+      return '1 lần ghi nhật ký';
+    case 'STREAK_DAYS':
+      return n ? `Chuỗi ${n} ngày liên tiếp` : 'Duy trì chuỗi ngày liên tiếp';
+    case 'FRIENDS_COUNT':
+      return n ? `Kết bạn với ${n} người` : 'Kết bạn với bạn bè';
+    case 'MEALS_LOGGED':
+      return n ? `Ghi nhận ${n.toLocaleString('vi-VN')} bữa ăn` : 'Ghi nhận bữa ăn';
+    case 'WATER_GOAL_DAYS':
+      return n ? `Đạt mục tiêu nước ${n} ngày` : 'Đạt mục tiêu uống nước';
+    case 'CALORIE_GOAL_DAYS':
+      return n ? `Đạt mục tiêu calo ${n} ngày` : 'Đạt mục tiêu calo';
+    case 'WORKOUTS_LOGGED':
+      return n ? `Ghi nhận ${n.toLocaleString('vi-VN')} buổi tập` : 'Ghi nhận buổi tập luyện';
+    case 'ACTIVE_MINUTES_TOTAL':
+      return n ? `Tích lũy ${n.toLocaleString('vi-VN')} phút vận động` : 'Tích lũy phút vận động';
+    case 'WEIGHT_LOGS_COUNT':
+      return n ? `Ghi nhận cân nặng ${n.toLocaleString('vi-VN')} lần` : 'Ghi nhận cân nặng';
+    case 'TOTAL_POINTS':
+      return n ? `Đạt ${n.toLocaleString('vi-VN')} điểm tích lũy` : 'Tích lũy điểm thưởng';
+    case 'MEAL_PLANS_CREATED':
+      return n ? `Tạo ${n.toLocaleString('vi-VN')} thực đơn` : 'Tạo thực đơn';
+  }
+}
 
 export function resolveCanonicalBadgeIconKey(badge: Badge): BadgeIconName {
-  const candidates = [badge.iconKey, badge.iconName];
-  for (const raw of candidates) {
-    if (!raw) continue;
-    const key = raw.trim().toLowerCase();
-    if (key in BADGE_VISUAL_BY_ICON_KEY) return key as BadgeIconName;
-    if (key in LEGACY_BADGE_ICON_ALIASES) return LEGACY_BADGE_ICON_ALIASES[key];
+  if (badge.ruleType && badge.ruleType in BADGE_ICON_BY_RULE_TYPE) {
+    return BADGE_ICON_BY_RULE_TYPE[badge.ruleType];
   }
-
-  const id = (badge.id || '').toLowerCase();
-  if (id === 'badge-first-log') return 'book-open';
-  if (id === 'badge-streak-7' || id === 'streak-7') return 'flame';
-  if (id === 'badge-streak-30' || id.includes('30')) return 'calendar';
-  if (id === 'badge-streak-100' || id.includes('100')) return 'crown';
-  if (id === 'badge-first-friend' || id.includes('friend')) return 'users';
+  if (badge.iconName && badge.iconName in BADGE_VISUAL_BY_ICON_KEY) {
+    return badge.iconName as BadgeIconName;
+  }
   return 'trophy';
 }
 
@@ -158,7 +189,7 @@ export function getBadgeVisualConfig(badge: Badge): BadgeVisualConfig {
   const palette = BADGE_VISUAL_BY_ICON_KEY[canonicalKey];
   return {
     ...palette,
-    condition: badge.condition || '',
+    condition: badge.condition || formatBadgeCondition(badge.ruleType, badge.threshold),
     pointsText: `+${badge.points ?? 0} đ`,
   };
 }
@@ -215,9 +246,10 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Lần ghi đầu tiên',
     description: 'Ghi nhận bữa ăn hoặc vận động đầu tiên vào nhật ký Kallo để bắt đầu hành trình sức khỏe.',
     category: 'nutrition',
+    ruleType: 'FIRST_LOG',
+    threshold: 1,
     isUnlocked: true,
     unlockedAt: '10/11/2026',
-    iconKey: 'book-open',
     iconGlyph: '📝',
     iconName: 'book-open',
     accentColor: '#06B6D4',
@@ -232,9 +264,10 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Chuỗi 7 ngày',
     description: 'Hoàn thành mục tiêu hằng ngày 7 ngày liên tiếp để xây dựng thói quen chăm sóc sức khỏe vững vàng.',
     category: 'streak',
+    ruleType: 'STREAK_DAYS',
+    threshold: 7,
     isUnlocked: true,
     unlockedAt: '12/11/2026',
-    iconKey: 'flame',
     iconGlyph: '🔥',
     iconName: 'flame',
     accentColor: '#F97316',
@@ -249,9 +282,10 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Người bạn đầu tiên',
     description: 'Kết nối người bạn đầu tiên để cùng nhau thi đua và rèn luyện thói quen dinh dưỡng lành mạnh.',
     category: 'milestone',
+    ruleType: 'FRIENDS_COUNT',
+    threshold: 1,
     isUnlocked: true,
     unlockedAt: '14/11/2026',
-    iconKey: 'users',
     iconGlyph: '👥',
     iconName: 'users',
     accentColor: '#8B5CF6',
@@ -266,14 +300,15 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Chuỗi 30 ngày',
     description: 'Duy trì chuỗi hoàn thành mục tiêu 30 ngày liên tục không gián đoạn để biến kỷ luật thành lối sống.',
     category: 'streak',
+    ruleType: 'STREAK_DAYS',
+    threshold: 30,
     isUnlocked: false,
-    iconKey: 'calendar',
-    iconGlyph: '📅',
-    iconName: 'calendar',
-    accentColor: '#10B981',
-    secondaryColor: '#059669',
-    darkCanvasColor: '#065F46',
-    glowColor: 'rgba(16, 185, 129, 0.35)',
+    iconGlyph: '🔥',
+    iconName: 'flame',
+    accentColor: '#F97316',
+    secondaryColor: '#EA580C',
+    darkCanvasColor: '#9A3412',
+    glowColor: 'rgba(249, 115, 22, 0.35)',
     points: 50,
     condition: '30 ngày liên tiếp',
   },
@@ -282,8 +317,9 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Chiến binh Thủy hợp',
     description: 'Uống đủ lượng nước mục tiêu mỗi ngày trong 7 ngày để duy trì năng lượng và sự tập trung.',
     category: 'nutrition',
+    ruleType: 'WATER_GOAL_DAYS',
+    threshold: 7,
     isUnlocked: false,
-    iconKey: 'droplets',
     iconGlyph: '💧',
     iconName: 'droplets',
     accentColor: '#0EA5E9',
@@ -298,14 +334,15 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Chuỗi 100 ngày',
     description: 'Kỷ lục bền bỉ với 100 ngày kiên trì rèn luyện sức khỏe, ghi danh vào bảng vàng kiên định.',
     category: 'streak',
+    ruleType: 'STREAK_DAYS',
+    threshold: 100,
     isUnlocked: false,
-    iconKey: 'crown',
-    iconGlyph: '🎖️',
-    iconName: 'crown',
-    accentColor: '#E11D48',
-    secondaryColor: '#BE123C',
-    darkCanvasColor: '#881337',
-    glowColor: 'rgba(225, 29, 72, 0.35)',
+    iconGlyph: '🔥',
+    iconName: 'flame',
+    accentColor: '#F97316',
+    secondaryColor: '#EA580C',
+    darkCanvasColor: '#9A3412',
+    glowColor: 'rgba(249, 115, 22, 0.35)',
     points: 150,
     condition: '100 ngày liên tiếp',
   },
@@ -314,8 +351,9 @@ export const INITIAL_BADGES: Badge[] = [
     title: 'Người tập bền bỉ',
     description: 'Ghi nhận 10 buổi tập luyện trong nhật ký vận động để nâng cao thể lực mỗi tuần.',
     category: 'activity',
+    ruleType: 'WORKOUTS_LOGGED',
+    threshold: 10,
     isUnlocked: false,
-    iconKey: 'dumbbell',
     iconGlyph: '🏋️',
     iconName: 'dumbbell',
     accentColor: '#EC4899',
