@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import {
@@ -15,7 +15,9 @@ import {
   SafeAreaView,
   useSafeAreaInsets,
 } from "react-native-safe-area-context";
-import Svg, { Circle } from "react-native-svg";
+import Svg, { Circle, Path } from "react-native-svg";
+import * as WebBrowser from "expo-web-browser";
+import * as Google from "expo-auth-session/providers/google";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { images } from "@/assets/images";
@@ -99,6 +101,31 @@ import {
   type ActivityLevel,
 } from "@/features/health-profile/types";
 
+WebBrowser.maybeCompleteAuthSession();
+
+function GoogleLogoIcon() {
+  return (
+    <Svg width={20} height={20} viewBox="0 0 24 24">
+      <Path
+        d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+        fill="#4285F4"
+      />
+      <Path
+        d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+        fill="#34A853"
+      />
+      <Path
+        d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+        fill="#FBBC05"
+      />
+      <Path
+        d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+        fill="#EA4335"
+      />
+    </Svg>
+  );
+}
+
 type Props = BottomTabScreenProps<MainTabParamList, "Profile">;
 type RootNavigation = NativeStackNavigationProp<RootStackParamList>;
 
@@ -106,7 +133,7 @@ export function AccountProfileScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const isDark = theme.scheme === "dark";
-  const { signOut, user, refreshUser } = useAuth();
+  const { signOut, user, refreshUser, isDemoMode } = useAuth();
   const { state: nutritionState } = useNutrition();
   const { isOnline, pendingCount, syncNow, toggleOnlineStatus } =
     useOfflineSync();
@@ -134,6 +161,33 @@ export function AccountProfileScreen({ navigation }: Props) {
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteLoading, setDeleteLoading] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
+  const [deleteGoogleLoading, setDeleteGoogleLoading] = useState(false);
+  const pendingGoogleDeleteRef = useRef(false);
+
+  const googleWebClientId =
+    process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID?.trim() || "";
+  const googleAndroidClientId =
+    process.env.EXPO_PUBLIC_GOOGLE_ANDROID_CLIENT_ID?.trim() ||
+    googleWebClientId;
+  const googleIosClientId =
+    process.env.EXPO_PUBLIC_GOOGLE_IOS_CLIENT_ID?.trim() || googleWebClientId;
+  const hasGoogleClientId = Boolean(
+    googleWebClientId || googleAndroidClientId || googleIosClientId,
+  );
+  const fallbackGoogleClientId = "kallo-google-auth-placeholder";
+
+  const [googleDeleteRequest, googleDeleteResponse, promptGoogleDeleteAsync] =
+    Google.useIdTokenAuthRequest({
+      clientId: googleWebClientId || fallbackGoogleClientId,
+      webClientId: googleWebClientId || fallbackGoogleClientId,
+      androidClientId:
+        googleAndroidClientId || googleWebClientId || fallbackGoogleClientId,
+      iosClientId:
+        googleIosClientId || googleWebClientId || fallbackGoogleClientId,
+      extraParams: {
+        prompt: "select_account",
+      },
+    });
   const [avatarLoading, setAvatarLoading] = useState(false);
   const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
   const resolvedAvatarUri = resolveMediaImageUri(user?.avatarUrl, API_BASE_URL);
@@ -384,7 +438,102 @@ export function AccountProfileScreen({ navigation }: Props) {
     setShowSettingsModal(false);
     setDeletePassword("");
     setDeleteError(null);
+    pendingGoogleDeleteRef.current = false;
+    setDeleteGoogleLoading(false);
     setShowDeleteModal(true);
+  };
+
+  const closeDeleteModal = () => {
+    if (deleteLoading || deleteGoogleLoading) return;
+    pendingGoogleDeleteRef.current = false;
+    setDeleteError(null);
+    setShowDeleteModal(false);
+  };
+
+  const finishDeleteAccount = async () => {
+    pendingGoogleDeleteRef.current = false;
+    setShowDeleteModal(false);
+    await signOut();
+    showAlert({
+      title: "Đã xóa tài khoản",
+      message: "Tài khoản của bạn đã được xóa thành công khỏi hệ thống Kallo.",
+      variant: "success",
+    });
+  };
+
+  useEffect(() => {
+    if (!pendingGoogleDeleteRef.current || !googleDeleteResponse) return;
+
+    if (googleDeleteResponse.type === "success") {
+      const idToken =
+        (googleDeleteResponse as any).authentication?.idToken ||
+        googleDeleteResponse.params?.id_token;
+      if (idToken) {
+        pendingGoogleDeleteRef.current = false;
+        setDeleteGoogleLoading(true);
+        deleteAccount(undefined, idToken)
+          .then(() => finishDeleteAccount())
+          .catch((err) => {
+            setDeleteError(getApiErrorMessage(err));
+          })
+          .finally(() => {
+            setDeleteGoogleLoading(false);
+          });
+      } else if (googleDeleteResponse.params?.code) {
+        setDeleteGoogleLoading(true);
+      } else {
+        pendingGoogleDeleteRef.current = false;
+        setDeleteGoogleLoading(false);
+        setDeleteError(
+          "Không lấy được mã xác thực Google. Vui lòng thử lại.",
+        );
+      }
+    } else if (googleDeleteResponse.type === "error") {
+      pendingGoogleDeleteRef.current = false;
+      setDeleteGoogleLoading(false);
+      setDeleteError("Xác thực Google thất bại. Vui lòng thử lại.");
+    } else if (
+      googleDeleteResponse.type === "cancel" ||
+      googleDeleteResponse.type === "dismiss"
+    ) {
+      pendingGoogleDeleteRef.current = false;
+      setDeleteGoogleLoading(false);
+    }
+  }, [googleDeleteResponse]);
+
+  const handleConfirmDeleteWithGoogle = async () => {
+    if (deleteLoading || deleteGoogleLoading) return;
+
+    if (isDemoMode) {
+      await finishDeleteAccount();
+      return;
+    }
+
+    if (!hasGoogleClientId || !googleDeleteRequest) {
+      setDeleteError("Chưa cấu hình xác thực Google trên ứng dụng.");
+      return;
+    }
+
+    setDeleteError(null);
+    setDeleteGoogleLoading(true);
+    pendingGoogleDeleteRef.current = true;
+    try {
+      const result = await promptGoogleDeleteAsync();
+      if (
+        result.type === "cancel" ||
+        result.type === "dismiss" ||
+        result.type === "locked"
+      ) {
+        pendingGoogleDeleteRef.current = false;
+        setDeleteGoogleLoading(false);
+      }
+    } catch {
+      pendingGoogleDeleteRef.current = false;
+      setDeleteGoogleLoading(false);
+      setDeleteError(
+        "Không thể mở cửa sổ xác thực Google. Vui lòng thử lại.",
+      );
+    }
   };
 
   const handleSaveGoals = async () => {
@@ -1878,7 +2027,7 @@ export function AccountProfileScreen({ navigation }: Props) {
         visible={showDeleteModal}
         transparent
         animationType="slide"
-        onRequestClose={() => setShowDeleteModal(false)}
+        onRequestClose={closeDeleteModal}
       >
         <KeyboardSafeView style={styles.modalBackdrop}>
           <View
@@ -1899,7 +2048,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                   Xác nhận xóa tài khoản
                 </AppText>
               </View>
-              <TouchableOpacity onPress={() => setShowDeleteModal(false)}>
+              <TouchableOpacity onPress={closeDeleteModal}>
                 <CloseXIcon size={20} color={theme.colors.textSecondary} />
               </TouchableOpacity>
             </View>
@@ -1924,7 +2073,6 @@ export function AccountProfileScreen({ navigation }: Props) {
                   setDeletePassword(text);
                   if (deleteError) setDeleteError(null);
                 }}
-                error={deleteError || undefined}
               />
             </View>
 
@@ -1933,7 +2081,8 @@ export function AccountProfileScreen({ navigation }: Props) {
                 <AppButton
                   label="Hủy bỏ"
                   variant="secondary"
-                  onPress={() => setShowDeleteModal(false)}
+                  disabled={deleteLoading || deleteGoogleLoading}
+                  onPress={closeDeleteModal}
                 />
               </View>
               <View style={{ flex: 1 }}>
@@ -1941,11 +2090,84 @@ export function AccountProfileScreen({ navigation }: Props) {
                   label="Xóa vĩnh viễn"
                   variant="primary"
                   loading={deleteLoading}
+                  disabled={deleteGoogleLoading}
                   onPress={handleConfirmDeleteAccount}
                   style={{ backgroundColor: theme.colors.macroProtein }}
                 />
               </View>
             </View>
+
+            <View
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                gap: 10,
+                marginTop: 18,
+              }}
+            >
+              <View
+                style={{
+                  flex: 1,
+                  height: 1,
+                  backgroundColor: theme.colors.surfaceBorder,
+                }}
+              />
+              <AppText variant="labelSm" color={theme.colors.textSecondary}>
+                Hoặc tài khoản Google
+              </AppText>
+              <View
+                style={{
+                  flex: 1,
+                  height: 1,
+                  backgroundColor: theme.colors.surfaceBorder,
+                }}
+              />
+            </View>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={handleConfirmDeleteWithGoogle}
+              disabled={deleteLoading || deleteGoogleLoading}
+              accessibilityRole="button"
+              accessibilityLabel="Xác thực bằng Google để xóa tài khoản"
+              style={{
+                marginTop: 14,
+                height: 48,
+                borderRadius: 24,
+                borderWidth: 1,
+                borderColor: theme.colors.surfaceBorder,
+                backgroundColor: theme.colors.surfaceHigh,
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 10,
+                opacity: deleteLoading || deleteGoogleLoading ? 0.6 : 1,
+              }}
+            >
+              {deleteGoogleLoading ? (
+                <ActivityIndicator
+                  size="small"
+                  color={theme.colors.brandPrimary}
+                />
+              ) : (
+                <>
+                  <GoogleLogoIcon />
+                  <AppText variant="labelLg" color={theme.colors.textPrimary}>
+                    Xác thực bằng Google để xóa
+                  </AppText>
+                </>
+              )}
+            </TouchableOpacity>
+
+            {deleteError ? (
+              <AppText
+                variant="bodySm"
+                color={theme.colors.macroProtein}
+                style={{ marginTop: 12, lineHeight: 20 }}
+              >
+                {deleteError}
+              </AppText>
+            ) : null}
           </View>
         </KeyboardSafeView>
       </Modal>
