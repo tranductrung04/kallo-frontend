@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import { images } from '@/assets/images';
-import { AppButton, AppCard, AppInput, AppText } from '@/components/common';
+import { AppButton, AppCard, AppInput, AppText, KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
 import { CheckIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 import { todayKey } from '@/features/nutrition/utils';
@@ -50,7 +50,8 @@ export function BodyMetricScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardSafeView hasHeader style={styles.safe}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.content}>
         <View style={styles.header}>
           <AppText variant="title">Chỉ số Cơ thể Nâng cao</AppText>
           <AppText color={theme.colors.textMuted}>
@@ -245,7 +246,8 @@ export function BodyMetricScreen({ navigation }: Props) {
             ))
           )}
         </View>
-      </ScrollView>
+      </KeyboardAwareScrollView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

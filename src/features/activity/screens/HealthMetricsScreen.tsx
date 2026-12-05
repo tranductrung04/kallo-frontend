@@ -3,7 +3,6 @@ import {
   BackHandler,
   Dimensions,
   Image,
-  KeyboardAvoidingView,
   Platform,
   Pressable,
   ScrollView,
@@ -18,7 +17,7 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import Svg, { Defs, RadialGradient, Rect, Stop } from 'react-native-svg';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { images } from '@/assets/images';
-import { AppButton, AppText } from '@/components/common';
+import { AppButton, AppText, KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
 import { ChevronLeftIcon, InfoIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 import { todayKey } from '@/features/nutrition/utils';
@@ -319,11 +318,10 @@ export function HealthMetricsScreen({ navigation, route }: Props) {
         Nhập chỉ số sức khỏe
       </AppText>
 
-      <KeyboardAvoidingView
+      <KeyboardSafeView
         style={styles.keyboardAvoid}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        <ScrollView
+        <KeyboardAwareScrollView
           contentContainerStyle={styles.content}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
@@ -359,7 +357,7 @@ export function HealthMetricsScreen({ navigation, route }: Props) {
               </View>
             </Pressable>
           ))}
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* ── Fixed bottom area: Hướng dẫn đo & Nút lưu chỉ số ─────────────── */}
         <View
@@ -391,7 +389,7 @@ export function HealthMetricsScreen({ navigation, route }: Props) {
             style={styles.saveBtn}
           />
         </View>
-      </KeyboardAvoidingView>
+      </KeyboardSafeView>
     </View>
   );
 }

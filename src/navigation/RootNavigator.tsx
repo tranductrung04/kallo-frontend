@@ -23,11 +23,9 @@ import {
   StreakDetailModal,
   StreakRulesScreen,
   GameHubScreen,
-  ChallengesScreen,
   BadgesScreen,
   FriendsLeaderboardScreen,
   FriendsListScreen,
-  ChallengeDetailScreen,
   FriendSearchScreen,
   FriendRequestsScreen,
   FriendProfileScreen,
@@ -112,9 +110,7 @@ export function RootNavigator() {
         <Stack.Screen name="GameHub" component={GameHubScreen} options={{ headerShown: false }} />
         <Stack.Screen name="StreakDetail" component={StreakDetailModal} options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="StreakRules" component={StreakRulesScreen} options={{ headerShown: false, presentation: 'fullScreenModal' }} />
-        <Stack.Screen name="Challenges" component={ChallengesScreen} options={{ headerShown: false }} />
         <Stack.Screen name="Badges" component={BadgesScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="ChallengeDetail" component={ChallengeDetailScreen} options={{ headerShown: false }} />
         <Stack.Screen name="FriendsList" component={FriendsListScreen} options={{ headerShown: false }} />
         <Stack.Screen name="FriendsLeaderboard" component={FriendsLeaderboardScreen} options={{ headerShown: false }} />
         <Stack.Screen name="FriendSearch" component={FriendSearchScreen} options={{ headerShown: false }} />

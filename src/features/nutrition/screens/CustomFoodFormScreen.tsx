@@ -12,7 +12,7 @@ import {
   TouchableWithoutFeedback,
   View,
 } from 'react-native';
-import { useAlert } from '@/components/common';
+import { KeyboardAwareScrollView, KeyboardSafeView, useAlert } from '@/components/common';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
@@ -402,7 +402,8 @@ export function CustomFoodFormScreen({ navigation, route }: Props) {
           </View>
         </View>
 
-        <ScrollView
+        <KeyboardSafeView style={{ flex: 1 }}>
+        <KeyboardAwareScrollView
           style={styles.scrollBody}
           contentContainerStyle={[
             styles.scrollContent,
@@ -1237,7 +1238,7 @@ export function CustomFoodFormScreen({ navigation, route }: Props) {
               ) : null}
             </View>
           )}
-        </ScrollView>
+        </KeyboardAwareScrollView>
 
         {/* ── Bottom Action Bar ─────────────────────────────────────── */}
         <View
@@ -1326,6 +1327,7 @@ export function CustomFoodFormScreen({ navigation, route }: Props) {
             </View>
           )}
         </View>
+        </KeyboardSafeView>
 
         {/* ── Modals Chọn đơn vị (Theme Adaptive) ───────────────────── */}
         {/* Modal Đơn vị Khối lượng */}

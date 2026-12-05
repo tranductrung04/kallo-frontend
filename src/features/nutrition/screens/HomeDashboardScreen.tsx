@@ -47,6 +47,11 @@ import {
 } from '../components';
 import { prefetchActivityTypesImages, useActivity } from '@/features/activity';
 import { useGamification } from '@/features/gamification';
+import {
+  formatHigherTargetLabel,
+  getNextHigherTarget,
+  getTiedPeers,
+} from '@/features/gamification/utils';
 import { formatNumber, todayKey } from '../utils';
 import { formatHeaderDate, formatWeightDate, getWeekDays } from './HomeDashboard/dateUtils';
 import { createStyles } from './HomeDashboard/HomeDashboardScreen.styles';
@@ -93,34 +98,31 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const {
     streak,
     badges,
-    challenges,
     friends,
     incomingRequests,
     userPoints,
     getLeaderboard,
+    getLeaderboardMe,
+    refreshLeaderboard,
     refreshStreak,
   } = useGamification();
 
-  const pointsLeaderboard = useMemo(() => getLeaderboard('challenge'), [getLeaderboard]);
+  const pointsLeaderboard = useMemo(() => getLeaderboard('points'), [getLeaderboard]);
+  const pointsMe = useMemo(() => getLeaderboardMe('points'), [getLeaderboardMe]);
   const userRankEntry = useMemo(
-    () => pointsLeaderboard.find((e) => e.isCurrentUser),
-    [pointsLeaderboard]
+    () => pointsLeaderboard.find((e) => e.isCurrentUser) ?? pointsMe ?? undefined,
+    [pointsLeaderboard, pointsMe]
   );
   const userRank = userRankEntry ? userRankEntry.rank : null;
+  const userTiedPeers = useMemo(
+    () => getTiedPeers(pointsLeaderboard, userRankEntry),
+    [pointsLeaderboard, userRankEntry]
+  );
+  const isUserTied = userTiedPeers.length > 0;
 
-  const higherPlayer = useMemo(() => {
-    if (!userRankEntry || userRankEntry.rank <= 1) return null;
-    return pointsLeaderboard.find((e) => e.rank === userRankEntry.rank - 1);
-  }, [userRankEntry, pointsLeaderboard]);
-
-  const pointsToOvertake = useMemo(() => {
-    if (!higherPlayer || !userRankEntry) return 0;
-    return Math.max(1, higherPlayer.score - userRankEntry.score + 1);
-  }, [higherPlayer, userRankEntry]);
-
-  const activeChallenge = useMemo(
-    () => challenges.find((c) => c.isJoined && !c.isCompleted),
-    [challenges]
+  const higherTarget = useMemo(
+    () => getNextHigherTarget(pointsLeaderboard, userRankEntry),
+    [pointsLeaderboard, userRankEntry]
   );
 
   const [healthProfile, setHealthProfile] = useState<HealthProfileResponse | null>(null);
@@ -152,9 +154,10 @@ export function HomeDashboardScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       void refreshStreak();
+      void refreshLeaderboard('points');
       void loadHealthProfileData();
       void refreshDateData?.(selectedDate);
-    }, [refreshStreak, loadHealthProfileData, refreshDateData, selectedDate])
+    }, [refreshStreak, refreshLeaderboard, loadHealthProfileData, refreshDateData, selectedDate])
   );
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
   const [calorieGoalModalVisible, setCalorieGoalModalVisible] = useState(false);
@@ -181,10 +184,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const unlockedBadgesCount = useMemo(
     () => badges.filter((b) => b.isUnlocked).length,
     [badges]
-  );
-  const joinedChallengesCount = useMemo(
-    () => challenges.filter((c) => c.isJoined).length,
-    [challenges]
   );
 
   const latestActivityName = useMemo(() => {
@@ -1059,7 +1058,7 @@ export function HomeDashboardScreen({ navigation }: Props) {
             </View>
           </AppCard>
 
-          {/* ── 10. Game Hub & Thử thách (Gamification Section) ─────────── */}
+          {/* ── 10. Game Hub (Gamification Section) ────────────────────── */}
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -1127,7 +1126,11 @@ export function HomeDashboardScreen({ navigation }: Props) {
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                         <View style={[styles.gameHubStandingPill, { backgroundColor: colors.brandSoftTint }]}>
                           <AppText variant="labelSm" color={colors.brandPrimary} style={{ fontSize: 10, fontWeight: '700' }}>
-                            {userRank ? `Hạng #${userRank}` : 'Chưa có hạng'}
+                            {userRank
+                              ? isUserTied
+                                ? `Đồng hạng #${userRank}`
+                                : `Hạng #${userRank}`
+                              : 'Chưa có hạng'}
                           </AppText>
                         </View>
                       </View>
@@ -1161,19 +1164,23 @@ export function HomeDashboardScreen({ navigation }: Props) {
                     <LightningIcon size={14} color={colors.vipStreak} />
                     {!userRank ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Tham gia thử thách để xuất hiện trên BXH
+                        Mở khóa huy hiệu để tích điểm lên BXH
+                      </AppText>
+                    ) : userRank === 1 && isUserTied ? (
+                      <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
+                        Đồng hạng #1 · Cần +1 đ để bứt phá!
                       </AppText>
                     ) : userRank === 1 ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Bạn đang dẫn đầu BXH tuần này! 👑
+                        Bạn đang dẫn đầu BXH! 👑
                       </AppText>
-                    ) : higherPlayer ? (
+                    ) : higherTarget ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Còn <AppText variant="caption" color={colors.textPrimary} style={{ fontWeight: '700' }}>{pointsToOvertake} đ</AppText> để vượt {higherPlayer.name}
+                        Còn <AppText variant="caption" color={colors.textPrimary} style={{ fontWeight: '700' }}>{higherTarget.diffToOvertake.toLocaleString('vi-VN')} đ</AppText> để vượt {formatHigherTargetLabel(higherTarget)}
                       </AppText>
                     ) : (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Hoàn thành thử thách để bứt phá thứ hạng
+                        Duy trì chuỗi ngày để bứt phá thứ hạng
                       </AppText>
                     )}
                   </View>
@@ -1186,51 +1193,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
                   </View>
                 </View>
               </TouchableOpacity>
-
-              {/* Active Challenge Card (nếu người dùng có thử thách đang tham gia) */}
-              {activeChallenge && (
-                <AppCard
-                  style={styles.communityCard}
-                  onPress={() => root?.navigate('ChallengeDetail', { challengeId: activeChallenge.id })}
-                  accessibilityLabel={`Thử thách: ${activeChallenge.title}`}
-                >
-                  <View
-                    style={[
-                      styles.communityIconBox,
-                      {
-                        backgroundColor:
-                          activeChallenge.category === 'water'
-                            ? colors.brandSoftTint
-                            : theme.scheme === 'dark'
-                              ? 'rgba(245, 158, 11, 0.15)'
-                              : 'rgba(217, 119, 6, 0.12)',
-                      },
-                    ]}
-                  >
-                    {activeChallenge.category === 'water' ? (
-                      <DropletIcon size={22} color={colors.trackerWater} />
-                    ) : (
-                      <TrophyIcon size={22} color={colors.vipStreak} />
-                    )}
-                  </View>
-                  <View style={styles.communityTextWrap}>
-                    <AppText variant="labelLg" color={colors.textPrimary} numberOfLines={1}>
-                      {activeChallenge.title}
-                    </AppText>
-                    <AppText variant="caption" color={colors.textSecondary}>
-                      {activeChallenge.currentProgress.toLocaleString('vi-VN')}/{activeChallenge.targetProgress.toLocaleString('vi-VN')} {activeChallenge.unit} ({activeChallenge.targetProgress > 0 ? Math.min(100, Math.round((activeChallenge.currentProgress / activeChallenge.targetProgress) * 100)) : 0}%)
-                    </AppText>
-                  </View>
-                  <View style={styles.communityRightWrap}>
-                    <View style={[styles.incomingBadge, { backgroundColor: colors.vipStreakBg }]}>
-                      <AppText variant="labelSm" color={colors.vipStreak} style={{ fontSize: 11, fontWeight: '700' }}>
-                        +{activeChallenge.rewardPoints} đ
-                      </AppText>
-                    </View>
-                    <ChevronRightIcon size={20} color={colors.textDisabled} />
-                  </View>
-                </AppCard>
-              )}
             </View>
           </View>
         </View>

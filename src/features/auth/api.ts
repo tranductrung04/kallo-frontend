@@ -103,7 +103,7 @@ export function getApiErrorMessage(error: unknown): string {
       case 'PAYLOAD_TOO_LARGE':
         return 'Kích thước ảnh vượt quá giới hạn tối đa (2MB).';
       case 'INVALID_DELETE_CONFIRMATION':
-        return 'Mật khẩu xác nhận xóa tài khoản không chính xác.';
+        return 'Xác nhận xóa tài khoản không hợp lệ. Vui lòng kiểm tra mật khẩu hoặc xác thực lại bằng đúng tài khoản Google đã liên kết.';
       case 'VALIDATION_ERROR':
         return 'Dữ liệu nhập vào không hợp lệ. Vui lòng kiểm tra lại.';
     }

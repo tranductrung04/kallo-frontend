@@ -69,13 +69,13 @@ export function StreakRulesContent({ onClose }: StreakRulesContentProps) {
         <AppText style={styles.sectionHeading} color={c.textPrimary}>Chuỗi ngày là gì?</AppText>
 
         <AppText style={styles.bodyParagraph} color={c.textSecondary}>
-          Chuỗi ngày là số ngày bạn liên tục ghi lại bữa ăn vào nhật ký.
+          Chuỗi ngày là số ngày liên tiếp bạn ghi nhận bữa ăn hằng ngày trên Kallo.
         </AppText>
         <AppText style={styles.bodyParagraph} color={c.textSecondary}>
-          Bạn ghi đều mỗi ngày → chuỗi tiếp tục tăng.
+          Ghi nhận ít nhất 1 bữa ăn mỗi ngày → chuỗi tiếp tục tăng.
         </AppText>
         <AppText style={styles.bodyParagraph} color={c.textSecondary}>
-          Bạn bỏ quên một ngày → chuỗi sẽ quay về 0 và bắt đầu lại từ đầu.
+          Bỏ lỡ một ngày → chuỗi sẽ quay về 0 và bắt đầu lại từ đầu.
         </AppText>
 
         {/* ── Section 2: Làm sao để giữ chuỗi? ───────────────────────── */}
@@ -88,57 +88,20 @@ export function StreakRulesContent({ onClose }: StreakRulesContentProps) {
         <AppText style={styles.sectionHeading} color={c.textPrimary}>Làm sao để giữ chuỗi?</AppText>
 
         <AppText style={[styles.bodyParagraph, { marginBottom: 14 }]} color={c.textSecondary}>
-          Chuỗi ngày chỉ được tính khi bạn ghi món trong ngày hôm nay.
+          Một ngày được tính vào chuỗi khi đạt điều kiện sau trước 23:59 (theo múi giờ của bạn):
         </AppText>
 
         <View style={styles.bulletItem}>
           <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
           <AppText style={styles.bulletText} color={c.textSecondary}>
-            Ghi bù cho hôm qua, không tính vào chuỗi.
+            Ghi nhận ít nhất 1 bữa ăn trong ngày hôm đó.
           </AppText>
         </View>
 
         <View style={styles.bulletItem}>
           <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
           <AppText style={styles.bulletText} color={c.textSecondary}>
-            Ghi trước cho ngày mai, không tính vào chuỗi.
-          </AppText>
-        </View>
-
-        <View style={styles.bulletItem}>
-          <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
-          <AppText style={styles.bulletText} color={c.textSecondary}>
-            Chỉ cần bạn ghi ít nhất một món trong hôm nay, chuỗi ngày sẽ tiếp tục.
-          </AppText>
-        </View>
-
-        {/* ── Section 3: Khiên Kallo là gì? ───────────────────────────── */}
-        <Image
-          source={images.streakRuleShield}
-          style={styles.shieldImage}
-          resizeMode="contain"
-        />
-
-        <AppText style={styles.sectionHeading} color={c.textPrimary}>Khiên Kallo là gì?</AppText>
-
-        <View style={styles.bulletItem}>
-          <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
-          <AppText style={styles.bulletText} color={c.textSecondary}>
-            Giúp bạn nghỉ 1 ngày mà không làm gián đoạn cả hành trình.
-          </AppText>
-        </View>
-
-        <View style={styles.bulletItem}>
-          <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
-          <AppText style={styles.bulletText} color={c.textSecondary}>
-            Bạn có thể có tối đa 2 Khiên Kallo.
-          </AppText>
-        </View>
-
-        <View style={styles.bulletItem}>
-          <AppText style={styles.bulletDot} color={c.brandPrimary}>•</AppText>
-          <AppText style={styles.bulletText} color={c.textSecondary}>
-            Khi Khiên được kích hoạt, chuỗi vẫn an toàn. Tự tin tiếp tục giữ chuỗi khi bạn quay lại.
+            Khi hoàn thành bữa ăn đầu tiên trong ngày, chuỗi ngày sẽ tự động cập nhật trên trang chủ, Game Hub và Bảng xếp hạng.
           </AppText>
         </View>
       </ScrollView>
@@ -219,12 +182,6 @@ const styles = StyleSheet.create({
   calendarImage: {
     width: 106,
     height: 112,
-    alignSelf: 'flex-start',
-    marginTop: 36,
-  },
-  shieldImage: {
-    width: 98,
-    height: 110,
     alignSelf: 'flex-start',
     marginTop: 36,
   },

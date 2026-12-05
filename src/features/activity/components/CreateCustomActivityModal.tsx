@@ -11,6 +11,7 @@ import {
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
 import { CloseXIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 import { calculateCaloriesBurned } from '../utils';
@@ -121,8 +122,9 @@ export function CreateCustomActivityModal({
       statusBarTranslucent
       onRequestClose={handleClose}
     >
-      <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
-        <View style={[styles.createModalContainer, { backgroundColor: c.canvasBase, paddingTop: Math.max(8, insets.top) }]}>
+      <KeyboardSafeView style={[styles.createModalContainer, { backgroundColor: c.canvasBase, paddingTop: Math.max(8, insets.top) }]}>
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <View style={styles.createModalContainer}>
           <StatusBar
             barStyle={theme.scheme === 'dark' ? 'light-content' : 'dark-content'}
             backgroundColor={c.canvasBase}
@@ -144,7 +146,11 @@ export function CreateCustomActivityModal({
           </View>
 
           {/* Form Rows */}
-          <View style={styles.createModalBody}>
+          <KeyboardAwareScrollView
+            style={styles.createModalBody}
+            showsVerticalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+          >
             {/* Row 1: Tên bài tập */}
             <View style={styles.createFieldRow}>
               <Text style={[styles.createFieldLabel, { color: c.textPrimary }]}>Tên bài tập</Text>
@@ -208,7 +214,7 @@ export function CreateCustomActivityModal({
               </View>
             </TouchableOpacity>
             <View style={[styles.createRowDivider, { backgroundColor: c.surfaceBorder }]} />
-          </View>
+          </KeyboardAwareScrollView>
 
           {/* Bottom Button */}
           <View style={[styles.createModalFooter, { paddingBottom: Math.max(20, insets.bottom + 12) }]}>
@@ -237,8 +243,9 @@ export function CreateCustomActivityModal({
               </Text>
             </TouchableOpacity>
           </View>
-        </View>
-      </TouchableWithoutFeedback>
+          </View>
+        </TouchableWithoutFeedback>
+      </KeyboardSafeView>
     </Modal>
   );
 }

@@ -14,7 +14,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useFocusEffect } from '@react-navigation/native';
 import { images } from '@/assets/images';
 import { ChevronLeftIcon, InfoIcon } from '@/components/icons';
-import { useAlert } from '@/components/common';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { todayKey } from '@/features/nutrition/utils';
@@ -37,8 +36,7 @@ export function StreakDetailModal({ navigation }: Props) {
   const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const [heroHeight, setHeroHeight] = useState<number>(0);
   const [isRulesVisible, setIsRulesVisible] = useState(false);
-  const { streak, freezeStreak, refreshStreak, isStreakLoading } = useGamification();
-  const { showAlert, showConfirm } = useAlert();
+  const { streak, refreshStreak, isStreakLoading } = useGamification();
 
   useFocusEffect(
     useCallback(() => {
@@ -72,43 +70,6 @@ export function StreakDetailModal({ navigation }: Props) {
     });
   };
 
-  const handleShieldPress = () => {
-    if (streak.isFrozenToday) {
-      showAlert({
-        title: 'Khiên Kallo đang bật',
-        message: 'Chuỗi Streak của bạn hôm nay đã được bảo vệ an toàn!',
-        variant: 'info',
-      });
-      return;
-    }
-
-    if (streak.freezeDaysRemaining <= 0) {
-      showAlert({
-        title: 'Hết Khiên Kallo',
-        message: 'Bạn đã sử dụng hết lượt khiên bảo vệ chuỗi.',
-        variant: 'warning',
-      });
-      return;
-    }
-
-    showConfirm({
-      title: 'Kích hoạt Khiên Kallo',
-      message: `Bạn còn ${streak.freezeDaysRemaining} lượt khiên. Kích hoạt để bảo vệ chuỗi hôm nay ngay cả khi bạn chưa kịp ghi món?`,
-      confirmText: 'Kích hoạt ngay',
-      cancelText: 'Hủy',
-      onConfirm: () => {
-        const ok = freezeStreak();
-        if (ok) {
-          showAlert({
-            title: 'Thành công',
-            message: 'Chuỗi của bạn hôm nay đã được bảo vệ!',
-            variant: 'success',
-          });
-        }
-      },
-    });
-  };
-
   return (
     <SafeAreaView style={[styles.safeArea, { backgroundColor: c.canvasBase }]} edges={['left', 'right']}>
       <StatusBar
@@ -127,7 +88,9 @@ export function StreakDetailModal({ navigation }: Props) {
         refreshControl={
           <RefreshControl
             refreshing={isStreakLoading}
-            onRefresh={refreshStreak}
+            onRefresh={() => {
+              void refreshStreak(true);
+            }}
             tintColor="#FFFFFF"
             colors={[c.brandPrimary || '#8A5AEB']}
           />
@@ -191,7 +154,7 @@ export function StreakDetailModal({ navigation }: Props) {
             {/* Callout Action Card (streak=0: fooddefault; streak>0: celebration card) */}
             <StreakActionCardWidget
               streak={currentStreak}
-              todayCompleted={streak.todayCompleted ?? (currentStreak > 0 && streak.isMaintainedToday)}
+              todayCompleted={Boolean(streak.todayCompleted)}
               atRisk={streak.atRisk}
               onLogMeal={handleAddMealPress}
             />
@@ -212,14 +175,16 @@ export function StreakDetailModal({ navigation }: Props) {
             todayDayIndex={todayDayIndex}
             weekDays={weekDays}
             targetDays={challengeTargetDays}
+            todayCompleted={Boolean(streak.todayCompleted)}
           />
 
-          {/* Cặp thẻ tóm tắt dưới cùng & Chuỗi tốt nhất */}
+          {/* Cặp thẻ tóm tắt & Trạng thái hôm nay */}
           <StreakBottomStatsWidget
             currentStreak={currentStreak}
-            longestStreak={streak.longestStreak ?? currentStreak}
-            freezeDaysRemaining={streak.freezeDaysRemaining ?? 0}
-            onShieldPress={handleShieldPress}
+            longestStreak={streak.longestStreak ?? 0}
+            todayCompleted={Boolean(streak.todayCompleted)}
+            atRisk={Boolean(streak.atRisk)}
+            lastCompletedDate={streak.lastCompletedDate}
           />
         </View>
       </ScrollView>

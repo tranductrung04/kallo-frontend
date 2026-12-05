@@ -84,9 +84,7 @@ export type RootStackParamList = {
   GameHub: undefined;
   StreakDetail: undefined;
   StreakRules: undefined;
-  Challenges: undefined;
   Badges: undefined;
-  ChallengeDetail: { challengeId: string };
   FriendsList: undefined;
   FriendsLeaderboard: undefined;
   FriendSearch: undefined;

@@ -1,5 +1,6 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
+  RefreshControl,
   ScrollView,
   Share,
   StyleSheet,
@@ -7,8 +8,10 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppSwitch, AppText } from '@/components/common';
+import * as Clipboard from 'expo-clipboard';
+import { AppSwitch, AppText, useToast } from '@/components/common';
 import {
   ChevronLeftIcon,
   ClipboardCopyIcon,
@@ -27,19 +30,44 @@ export function GameSettingsScreen({ navigation }: Props) {
   const { colors: c } = theme;
   const isDark = theme.scheme === 'dark';
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { gameSettings, updateGameSettings } = useGamification();
+  const toast = useToast();
+  const {
+    gameSettings,
+    isGameSettingsLoading,
+    refreshGameSettings,
+    updateGameSettings,
+  } = useGamification();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshGameSettings();
+    }, [refreshGameSettings])
+  );
+
+  const hasFriendCode = Boolean(gameSettings.friendCode);
+
+  const handleToggleSetting = async (patch: Partial<typeof gameSettings>) => {
+    const res = await updateGameSettings(patch);
+    if (!res.success && res.message) {
+      toast.error(res.message, { title: 'Không thể lưu cài đặt' });
+    }
+  };
 
   const handleCopyCode = async () => {
+    if (!gameSettings.friendCode) return;
     try {
-      await Share.share({
-        message: gameSettings.friendCode,
-      });
+      await Clipboard.setStringAsync(gameSettings.friendCode);
+      toast.success(
+        `Mã kết bạn ${gameSettings.friendCode} đã được sao chép vào bộ nhớ tạm.`,
+        { title: 'Đã sao chép' }
+      );
     } catch {
-      // Ignored
+      toast.error('Đã có lỗi xảy ra khi sao chép mã kết bạn.', { title: 'Không thể sao chép' });
     }
   };
 
   const handleShareCode = async () => {
+    if (!gameSettings.friendCode) return;
     try {
       await Share.share({
         message: `Mã kết bạn Kallo của mình là: ${gameSettings.friendCode}. Cùng kết bạn để thi đua sống khỏe nhé!`,
@@ -69,7 +97,20 @@ export function GameSettingsScreen({ navigation }: Props) {
         </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isGameSettingsLoading}
+            onRefresh={() => {
+              void refreshGameSettings(true);
+            }}
+            tintColor={c.brandPrimary}
+            colors={[c.brandPrimary]}
+          />
+        }
+      >
         {/* ── 1. Friend Code Bento Card ───────────────────────────────── */}
         <View style={styles.sectionHeader}>
           <AppText variant="headlineSm" color={c.textPrimary} style={styles.boldText}>
@@ -95,7 +136,7 @@ export function GameSettingsScreen({ navigation }: Props) {
 
           <View style={[styles.codeDisplayBox, { backgroundColor: c.surfaceMuted }]}>
             <AppText variant="headlineXl" color={c.brandPrimary} style={styles.friendCodeText}>
-              {gameSettings.friendCode}
+              {gameSettings.friendCode || (isGameSettingsLoading ? 'Đang tải...' : 'Chưa có mã')}
             </AppText>
           </View>
 
@@ -108,8 +149,10 @@ export function GameSettingsScreen({ navigation }: Props) {
               style={[
                 styles.codeBtn,
                 { backgroundColor: c.surfaceHigh, borderColor: c.surfaceBorder },
+                !hasFriendCode && { opacity: 0.5 },
               ]}
               onPress={handleCopyCode}
+              disabled={!hasFriendCode}
               activeOpacity={0.8}
             >
               <ClipboardCopyIcon size={18} color={c.textPrimary} />
@@ -122,8 +165,10 @@ export function GameSettingsScreen({ navigation }: Props) {
               style={[
                 styles.codeBtn,
                 { backgroundColor: c.brandAction, borderColor: c.brandAction },
+                !hasFriendCode && { opacity: 0.5 },
               ]}
               onPress={handleShareCode}
+              disabled={!hasFriendCode}
               activeOpacity={0.8}
             >
               <ShareNodesIcon size={18} color="#FFFFFF" />
@@ -165,7 +210,9 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.discoverable}
-              onValueChange={(val) => updateGameSettings({ discoverable: val })}
+              onValueChange={(val) => {
+                void handleToggleSetting({ discoverable: val });
+              }}
               accessibilityLabel="Cho phép tìm kiếm qua tên"
             />
           </View>
@@ -184,7 +231,9 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.shareStreak}
-              onValueChange={(val) => updateGameSettings({ shareStreak: val })}
+              onValueChange={(val) => {
+                void handleToggleSetting({ shareStreak: val });
+              }}
               accessibilityLabel="Chia sẻ chuỗi Streak"
             />
           </View>
@@ -195,16 +244,18 @@ export function GameSettingsScreen({ navigation }: Props) {
           <View style={styles.settingItem}>
             <View style={styles.settingTextCol}>
               <AppText variant="bodyMd" color={c.textPrimary} style={styles.boldText}>
-                Chia sẻ điểm Thử thách
+                Chia sẻ điểm tích lũy
               </AppText>
               <AppText variant="caption" color={c.textSecondary}>
-                Hiển thị điểm tích lũy tuần trên bảng xếp hạng
+                Hiển thị tổng điểm tích lũy trên bảng xếp hạng
               </AppText>
             </View>
             <AppSwitch
               value={gameSettings.sharePoints}
-              onValueChange={(val) => updateGameSettings({ sharePoints: val })}
-              accessibilityLabel="Chia sẻ điểm Thử thách"
+              onValueChange={(val) => {
+                void handleToggleSetting({ sharePoints: val });
+              }}
+              accessibilityLabel="Chia sẻ điểm tích lũy"
             />
           </View>
 
@@ -222,32 +273,11 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.shareSteps}
-              onValueChange={(val) => updateGameSettings({ shareSteps: val })}
+              onValueChange={(val) => {
+                void handleToggleSetting({ shareSteps: val });
+              }}
               accessibilityLabel="Chia sẻ số bước chân tuần"
             />
-          </View>
-        </View>
-
-        {/* ── 3. Security Commitment Bento Card ──────────────────────── */}
-        <View
-          style={[
-            styles.securityCard,
-            {
-              backgroundColor: c.surfaceMid,
-              borderColor: isDark ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.05)',
-            },
-          ]}
-        >
-          <View style={[styles.shieldIconBox, { backgroundColor: c.brandSoftTint }]}>
-            <ShieldSecurityIcon size={24} color={c.brandPrimary} />
-          </View>
-          <View style={styles.securityTextWrap}>
-            <AppText variant="labelLg" color={c.textPrimary} style={styles.boldText}>
-              Cam kết bảo mật dữ liệu sức khỏe
-            </AppText>
-            <AppText variant="bodySm" color={c.textSecondary} style={styles.securityDesc}>
-              Kallo cam kết tuyệt đối không bao giờ chia sẻ chỉ số cân nặng, số đo cơ thể hoặc email cá nhân lên bất kỳ bảng xếp hạng cộng đồng nào.
-            </AppText>
           </View>
         </View>
       </ScrollView>

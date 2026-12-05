@@ -10,13 +10,7 @@ import { AppText } from '@/components/common';
 import {
   ArrowRightIcon,
   BadgeCheckIcon,
-  BookOpenIcon,
-  CalendarIcon,
-  CrownIcon,
-  FlameIcon,
   StarIcon,
-  TrophyIcon,
-  UsersIcon,
 } from '@/components/icons';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import type { Badge } from '../types';
@@ -45,16 +39,6 @@ export function BadgeCelebrationModal({
   const visuals = getBadgeVisualConfig(badge);
 
   const renderBadgeIcon = () => {
-    if (visuals.iconName === 'flame' && (badge.code || '').toUpperCase() === 'STREAK_7') {
-      return (
-        <View style={styles.flameWithNum}>
-          <FlameIcon size={46} color="#FFFFFF" />
-          <AppText variant="labelSm" color="#FFFFFF" style={styles.streakNumberText}>
-            7
-          </AppText>
-        </View>
-      );
-    }
     return <BadgeIcon name={visuals.iconName} size={46} color="#FFFFFF" />;
   };
 
@@ -165,7 +149,7 @@ export function BadgeCelebrationModal({
           >
             <StarIcon size={18} color={c.vipStreak} />
             <AppText variant="labelLg" color={c.vipStreak} style={{ fontWeight: '700' }}>
-              +{badge.points || 20} đ rèn luyện
+              +{badge.points ?? 0} đ rèn luyện
             </AppText>
           </View>
 

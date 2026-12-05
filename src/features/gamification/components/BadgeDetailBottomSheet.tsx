@@ -9,17 +9,11 @@ import {
 import { AppText } from '@/components/common';
 import {
   BadgeCheckIcon,
-  BookOpenIcon,
-  CalendarIcon,
   CheckIcon,
   CloseXIcon,
-  CrownIcon,
-  FlameIcon,
   LockClosedIcon,
   StarIcon,
   TargetIcon,
-  TrophyIcon,
-  UsersIcon,
 } from '@/components/icons';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import type { Badge } from '../types';
@@ -44,6 +38,7 @@ export function BadgeDetailBottomSheet({
   if (!badge) return null;
 
   const visuals = getBadgeVisualConfig(badge);
+  const conditionText = visuals.condition;
 
   const renderBadgeIcon = () => {
     const iconColor = badge.isUnlocked ? '#FFFFFF' : c.textDisabled;
@@ -178,21 +173,24 @@ export function BadgeDetailBottomSheet({
 
                 {/* Info Grid (2 Cards) */}
                 <View style={styles.infoGridRow}>
-                  {/* Card 1: Điều kiện */}
+                  {/* Card 1: Điều kiện / Trạng thái */}
                   <View style={[styles.infoCard, { backgroundColor: c.surfaceHigh }]}>
                     <View style={[styles.infoIconBox, { backgroundColor: c.brandSoftTint }]}>
                       <TargetIcon size={18} color={c.brandPrimary} />
                     </View>
                     <AppText variant="labelSm" color={c.textSecondary} style={styles.infoCardLabel}>
-                      ĐIỀU KIỆN
+                      {conditionText ? 'ĐIỀU KIỆN' : 'TRẠNG THÁI'}
                     </AppText>
                     <AppText
                       variant="labelMd"
                       color={c.textPrimary}
                       style={styles.boldText}
-                      numberOfLines={1}
+                      numberOfLines={2}
                     >
-                      {visuals.condition}
+                      {conditionText ||
+                        (badge.isUnlocked
+                          ? (badge.unlockedAt || 'Đã đạt')
+                          : 'Chưa mở khóa')}
                     </AppText>
                   </View>
 
@@ -227,7 +225,7 @@ export function BadgeDetailBottomSheet({
                       style={{ fontWeight: '700' }}
                       numberOfLines={1}
                     >
-                      +{badge.points || 20} đ
+                      +{badge.points ?? 0} đ
                     </AppText>
                   </View>
                 </View>
@@ -236,7 +234,7 @@ export function BadgeDetailBottomSheet({
                 <View style={styles.footerNoteWrap}>
                   <AppText variant="bodySm" color={c.textSecondary}>
                     {badge.isUnlocked
-                      ? `Đạt ngày ${badge.unlockedAt || '12/11/2026'}`
+                      ? (badge.unlockedAt ? `Đạt ngày ${badge.unlockedAt}` : 'Đã mở khóa')
                       : 'Tiếp tục rèn luyện để mở khóa huy hiệu'}
                   </AppText>
 

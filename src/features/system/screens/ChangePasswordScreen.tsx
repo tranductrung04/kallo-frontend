@@ -1,15 +1,21 @@
 import React, { useMemo, useState } from 'react';
 import {
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
   StyleSheet,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { AppAlert, AppButton, AppCard, AppInput, AppText, useAlert } from '@/components/common';
+import {
+  AppAlert,
+  AppButton,
+  AppCard,
+  AppInput,
+  AppText,
+  KeyboardAwareScrollView,
+  KeyboardSafeView,
+  useAlert,
+} from '@/components/common';
 import {
   CheckIcon,
   CircleAlertIcon,
@@ -105,11 +111,11 @@ export function ChangePasswordScreen({ navigation }: Props) {
 
   return (
     <SafeAreaView edges={['bottom']} style={[styles.safe, { backgroundColor: theme.colors.canvasBase }]}>
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      <KeyboardSafeView
+        hasHeader
         style={styles.container}
       >
-        <ScrollView
+        <KeyboardAwareScrollView
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
@@ -248,8 +254,8 @@ export function ChangePasswordScreen({ navigation }: Props) {
               onPress={handleSubmit}
             />
           </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
+        </KeyboardAwareScrollView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

@@ -8,7 +8,7 @@ import {
   View,
 } from 'react-native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppButton, AppCard, AppInput, AppText, useAlert } from '@/components/common';
+import { AppButton, AppCard, AppInput, AppText, KeyboardAwareScrollView, KeyboardSafeView, useAlert } from '@/components/common';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { FoodThumbnail } from '../components/FoodThumbnail';
@@ -142,7 +142,8 @@ export function FoodDetailScreen({ navigation, route }: Props) {
 
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
-      <ScrollView contentContainerStyle={styles.content}>
+      <KeyboardSafeView hasHeader style={styles.safe}>
+      <KeyboardAwareScrollView contentContainerStyle={styles.content}>
         {/* Header Image + Title & Badges */}
         <View style={styles.heroRow}>
           <FoodThumbnail
@@ -322,7 +323,8 @@ export function FoodDetailScreen({ navigation, route }: Props) {
             />
           </View>
         )}
-      </ScrollView>
+      </KeyboardAwareScrollView>
+      </KeyboardSafeView>
     </SafeAreaView>
   );
 }

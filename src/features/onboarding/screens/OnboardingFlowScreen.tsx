@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { ScrollView, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { AppButton, AppText, ProgressBar } from '@/components/common';
+import { AppButton, AppText, KeyboardAwareScrollView, KeyboardSafeView, ProgressBar } from '@/components/common';
 import { useTheme } from '@/theme';
 import {
   BasicInfoStep,
@@ -90,10 +90,11 @@ export function OnboardingFlowScreen({ route, navigation }: OnboardingFlowScreen
   }
 
   return (
-    <ScrollView
-      style={[styles.safe, { backgroundColor: theme.colors.background }]}
-      contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 16) + 8 }]}
-    >
+    <KeyboardSafeView style={[styles.safe, { backgroundColor: theme.colors.background }]}>
+      <KeyboardAwareScrollView
+        style={styles.safe}
+        contentContainerStyle={[styles.content, { paddingTop: Math.max(insets.top, 16) + 8 }]}
+      >
       <ProgressBar value={(step + 1) / 10} />
       <AppText variant="caption" color={theme.colors.textMuted}>
         Bước {step + 1}/10
@@ -219,7 +220,8 @@ export function OnboardingFlowScreen({ route, navigation }: OnboardingFlowScreen
           />
         )}
       </View>
-    </ScrollView>
+      </KeyboardAwareScrollView>
+    </KeyboardSafeView>
   );
 }
 

@@ -2,7 +2,6 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ActivityIndicator,
   Image,
-  KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
@@ -19,7 +18,7 @@ import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context'
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { images } from '@/assets/images';
-import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
+import { AppButton, AppCard, AppText, KeyboardAwareScrollView, KeyboardSafeView, useAlert } from '@/components/common';
 import {
   ChevronLeftIcon,
   CloseXIcon,
@@ -408,9 +407,8 @@ export function VoiceLogModal({ navigation, route }: Props) {
       />
 
       <SafeAreaView style={styles.safe} edges={['top', 'bottom', 'left', 'right']}>
-        <KeyboardAvoidingView
+        <KeyboardSafeView
           style={styles.flex}
-          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         >
           {/* Header */}
           <View style={styles.header}>
@@ -451,7 +449,7 @@ export function VoiceLogModal({ navigation, route }: Props) {
             </TouchableOpacity>
           </View>
 
-          <ScrollView
+          <KeyboardAwareScrollView
             style={styles.flex}
             contentContainerStyle={styles.scrollContent}
             keyboardShouldPersistTaps="handled"
@@ -680,7 +678,7 @@ export function VoiceLogModal({ navigation, route }: Props) {
                 ) : null}
               </View>
             ) : null}
-          </ScrollView>
+          </KeyboardAwareScrollView>
 
           {/* Bottom Microphone Action Dock */}
           <View style={styles.micActionWrap}>
@@ -714,7 +712,7 @@ export function VoiceLogModal({ navigation, route }: Props) {
                 : 'Nhấn micro để nói'}
             </AppText>
           </View>
-        </KeyboardAvoidingView>
+        </KeyboardSafeView>
       </SafeAreaView>
 
       {/* ── First-time Intro Screen Modal (Theme Adaptive) ─────────────── */}

@@ -1,22 +1,24 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
+  Image,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
+import { AppButton, AppCard, AppText, useAlert, useToast } from '@/components/common';
 import {
   CheckIcon,
   ChevronLeftIcon,
   FlameIcon,
-  LockClosedIcon,
-  RunningIcon,
+  FootprintsIcon,
   TrophyIcon,
   UserSingleIcon,
 } from '@/components/icons';
+import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { useGamification } from '../GamificationProvider';
@@ -27,12 +29,43 @@ export function FriendProfileScreen({ route, navigation }: Props) {
   const theme = useTheme();
   const { colors: c } = theme;
   const { friendUserId } = route.params;
-  const { getFriendById, unfriend } = useGamification();
-  const { showAlert, showConfirm } = useAlert();
+  const {
+    getFriendById,
+    unfriend,
+    getLeaderboard,
+    refreshLeaderboard,
+    isLeaderboardMetricDisabled,
+  } = useGamification();
+  const { showConfirm } = useAlert();
+  const toast = useToast();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshLeaderboard('points');
+      void refreshLeaderboard('streak');
+    }, [refreshLeaderboard])
+  );
 
   const friend = useMemo(() => {
     return getFriendById(friendUserId);
   }, [getFriendById, friendUserId]);
+
+  const pointsBoard = getLeaderboard('points');
+  const streakBoard = getLeaderboard('streak');
+  const stepsBoard = getLeaderboard('steps');
+  const pointsEntry = useMemo(
+    () => pointsBoard.find((e) => e.id === friendUserId),
+    [pointsBoard, friendUserId]
+  );
+  const streakEntry = useMemo(
+    () => streakBoard.find((e) => e.id === friendUserId),
+    [streakBoard, friendUserId]
+  );
+  const stepsEntry = useMemo(
+    () => stepsBoard.find((e) => e.id === friendUserId),
+    [stepsBoard, friendUserId]
+  );
+  const stepsDisabled = isLeaderboardMetricDisabled('steps');
 
   if (!friend) {
     return (
@@ -54,14 +87,14 @@ export function FriendProfileScreen({ route, navigation }: Props) {
       confirmText: 'Đồng ý hủy',
       cancelText: 'Hủy',
       destructive: true,
-      onConfirm: () => {
-        unfriend(friend.id);
-        showAlert({
-          title: 'Đã hủy kết bạn',
-          message: `Đã hủy kết bạn với ${friend.name}`,
-          variant: 'info',
-        });
-        navigation.goBack();
+      onConfirm: async () => {
+        const res = await unfriend(friend.id);
+        if (res.success) {
+          toast.info(`Đã hủy kết bạn với ${friend.name}`, { title: 'Đã hủy kết bạn' });
+          navigation.goBack();
+        } else {
+          toast.error(res.message, { title: 'Không thể hủy kết bạn' });
+        }
       },
     });
   };
@@ -87,13 +120,17 @@ export function FriendProfileScreen({ route, navigation }: Props) {
         {/* ── Hero Profile Card ─────────────────────────────────────── */}
         <AppCard style={styles.heroCard}>
           <View style={[styles.avatarBig, { backgroundColor: c.brandSoftTint }]}>
-            <UserSingleIcon size={44} color={c.brandPrimary} />
+            {friend.avatarUrl ? (
+              <Image source={{ uri: friend.avatarUrl }} style={styles.avatarBigImg} />
+            ) : (
+              <UserSingleIcon size={44} color={c.brandPrimary} />
+            )}
           </View>
           <AppText variant="headlineLg" color={c.textPrimary} align="center">
             {friend.name}
           </AppText>
           <AppText variant="bodyMd" color={c.textSecondary} align="center">
-            @{friend.username} • Bạn bè {friend.since || 'gần đây'}
+            Bạn bè từ {friend.since || 'gần đây'}
           </AppText>
 
           <View style={[styles.friendTag, { backgroundColor: c.brandSoftTint, flexDirection: 'row', alignItems: 'center', gap: 4 }]}>
@@ -111,48 +148,77 @@ export function FriendProfileScreen({ route, navigation }: Props) {
 
         <View style={styles.statsGrid}>
           <AppCard style={styles.statCard}>
-            <FlameIcon size={26} color={c.macroProtein} />
-            <AppText variant="caption" color={c.textSecondary}>
-              Chuỗi Streak
-            </AppText>
-            <AppText variant="headlineMd" color={c.macroProtein} style={styles.bold}>
-              {friend.streak} ngày
+            <TrophyIcon size={26} color={c.brandPrimary} />
+            <View style={styles.statLabelWrap}>
+              <AppText variant="caption" color={c.textSecondary} align="center">
+                Tổng điểm
+              </AppText>
+            </View>
+            <AppText
+              variant="headlineMd"
+              color={c.brandPrimary}
+              align="center"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.68}
+              style={[styles.bold, styles.statValueText]}
+            >
+              {IS_DEMO_MODE
+                ? `${friend.points.toLocaleString('vi-VN')} đ`
+                : pointsEntry
+                  ? `${pointsEntry.score.toLocaleString('vi-VN')} đ`
+                  : 'Đã ẩn'}
             </AppText>
           </AppCard>
 
           <AppCard style={styles.statCard}>
-            <TrophyIcon size={26} color={c.vipStreak} />
-            <AppText variant="caption" color={c.textSecondary}>
-              Điểm Thử thách
-            </AppText>
-            <AppText variant="headlineMd" color={c.vipStreak} style={styles.bold}>
-              {friend.challengeScore} đ
+            <FlameIcon size={26} color={c.vipStreak} />
+            <View style={styles.statLabelWrap}>
+              <AppText variant="caption" color={c.textSecondary} align="center">
+                Chuỗi Streak
+              </AppText>
+            </View>
+            <AppText
+              variant="headlineMd"
+              color={c.vipStreak}
+              align="center"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.68}
+              style={[styles.bold, styles.statValueText]}
+            >
+              {IS_DEMO_MODE
+                ? `${friend.streak.toLocaleString('vi-VN')} ngày`
+                : streakEntry
+                  ? `${streakEntry.score.toLocaleString('vi-VN')} ngày`
+                  : 'Đã ẩn'}
             </AppText>
           </AppCard>
 
           <AppCard style={styles.statCard}>
-            <RunningIcon size={26} color={c.brandPrimary} />
-            <AppText variant="caption" color={c.textSecondary}>
-              Bước chân tuần
-            </AppText>
-            <AppText variant="headlineMd" color={c.brandPrimary} style={styles.bold}>
-              {friend.weeklySteps.toLocaleString()}
+            <FootprintsIcon size={26} color={c.brandPrimary} />
+            <View style={styles.statLabelWrap}>
+              <AppText variant="caption" color={c.textSecondary} align="center">
+                Bước chân tuần
+              </AppText>
+            </View>
+            <AppText
+              variant="headlineMd"
+              color={c.brandPrimary}
+              align="center"
+              numberOfLines={1}
+              adjustsFontSizeToFit
+              minimumFontScale={0.68}
+              style={[styles.bold, styles.statValueText]}
+            >
+              {IS_DEMO_MODE
+                ? friend.weeklySteps.toLocaleString('vi-VN')
+                : stepsDisabled || !stepsEntry
+                  ? 'Chưa mở'
+                  : stepsEntry.score.toLocaleString('vi-VN')}
             </AppText>
           </AppCard>
         </View>
-
-        {/* ── Privacy Guarantee Card ─────────────────────────────────── */}
-        <AppCard style={[styles.privacyCard, { backgroundColor: c.surfaceHigh }]}>
-          <View style={styles.privacyHeader}>
-            <LockClosedIcon size={22} color={c.brandPrimary} />
-            <AppText variant="headlineSm" color={c.textPrimary}>
-              Quyền riêng tư & Bảo mật
-            </AppText>
-          </View>
-          <AppText variant="bodySm" color={c.textSecondary} style={styles.privacyDesc}>
-            Theo tiêu chuẩn bảo mật dữ liệu sức khỏe của Kallo, thông tin cân nặng, lịch sử bữa ăn chi tiết và địa chỉ email cá nhân hoàn toàn được bảo mật và không bao giờ chia sẻ công khai.
-          </AppText>
-        </AppCard>
 
         {/* ── Unfriend Action ───────────────────────────────────────── */}
         <View style={styles.actionWrap}>
@@ -218,6 +284,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 8,
+    overflow: 'hidden',
+  },
+  avatarBigImg: {
+    width: 80,
+    height: 80,
+    borderRadius: 40,
   },
   avatarGlyphText: {
     fontSize: 40,
@@ -236,9 +308,19 @@ const styles = StyleSheet.create({
   statCard: {
     flex: 1,
     alignItems: 'center',
-    padding: 14,
+    justifyContent: 'space-between',
+    paddingVertical: 14,
+    paddingHorizontal: 8,
     borderRadius: 18,
-    gap: 4,
+    gap: 6,
+  },
+  statLabelWrap: {
+    minHeight: 34,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  statValueText: {
+    width: '100%',
   },
   statEmoji: {
     fontSize: 26,
