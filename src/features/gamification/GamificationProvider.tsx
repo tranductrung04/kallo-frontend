@@ -4,63 +4,137 @@ import { AuthContext } from '@/features/auth/AuthProvider';
 import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import { NutritionContext } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
+import { API_BASE_URL } from '@/services/api/client';
+import { resolveMediaImageUri } from '@/services/api/apiUtils';
 import { getAccessToken } from '@/services/api/tokenStorage';
 import { getUserScopedStorageKey } from '@/services/storage/userStorage';
 import {
   cancelFriendRequestApi,
+  getBadgesApi,
+  getBadgesApiErrorMessage,
   getFriendApiErrorMessage,
   getFriendRequestsApi,
   getFriendsApi,
+  getFriendsLeaderboardApi,
   getGameSettings,
   getGameSettingsApiErrorMessage,
+  getLeaderboardApiErrorMessage,
   getStreak,
   getStreakApiErrorMessage,
+  isLeaderboardMetricDisabledError,
   respondFriendRequestApi,
   searchUsersApi,
   sendFriendRequestApi,
   unfriendApi,
+  updateGameSettingsApi,
+  type BackendLeaderboardMetric,
+  type BadgeApiResponse,
   type FriendApiItem,
   type FriendRequestApiResponse,
   type FriendRequestPayload,
+  type LeaderboardEntryApiResponse,
 } from './api';
 import type {
   Badge,
-  Challenge,
   Friend,
   FriendRequest,
   GameEvent,
   GameSettings,
   LeaderboardEntry,
   LeaderboardMetric,
+  LeaderboardMetricCache,
+  LeaderboardPeriod,
   StreakInfo,
   UserSearchResult,
 } from './types';
 import {
+  BADGE_VISUAL_BY_ICON_KEY,
   buildLeaderboard,
+  formatBadgeEarnedDate,
   INITIAL_BADGES,
-  INITIAL_CHALLENGES,
   INITIAL_FRIENDS,
   INITIAL_GAME_SETTINGS,
   INITIAL_INCOMING_REQUESTS,
   INITIAL_OUTGOING_REQUESTS,
   MOCK_SEARCH_USERS,
+  resolveCanonicalBadgeIconKey,
 } from './utils';
 
-const STORAGE_KEY_PREFIX = IS_DEMO_MODE ? '@kallo/gamification-demo-v1' : '@kallo/gamification-prod-v1';
+const STORAGE_KEY_PREFIX = IS_DEMO_MODE ? '@kallo/gamification-demo-v2' : '@kallo/gamification-prod-v2';
 
 const createInitialStreak = (): StreakInfo => (IS_DEMO_MODE ? DEMO_STREAK : INITIAL_STREAK);
-const createInitialBadges = (): Badge[] =>
-  IS_DEMO_MODE
-    ? INITIAL_BADGES
-    : INITIAL_BADGES.map((b) => ({ ...b, isUnlocked: false, unlockedAt: undefined }));
-const createInitialChallenges = (): Challenge[] =>
-  IS_DEMO_MODE
-    ? INITIAL_CHALLENGES
-    : INITIAL_CHALLENGES.map((c) => ({ ...c, isJoined: false, isCompleted: false, currentProgress: 0 }));
+const createInitialBadges = (): Badge[] => (IS_DEMO_MODE ? INITIAL_BADGES : []);
+const createInitialLeaderboards = (): Record<LeaderboardMetric, LeaderboardMetricCache | null> => ({
+  points: null,
+  streak: null,
+  steps: null,
+});
 const createInitialGameSettings = (): GameSettings =>
   IS_DEMO_MODE
     ? INITIAL_GAME_SETTINGS
     : { ...INITIAL_GAME_SETTINGS, friendCode: '' };
+
+function toBackendLeaderboardMetric(metric: LeaderboardMetric): BackendLeaderboardMetric {
+  if (metric === 'streak') return 'STREAK';
+  if (metric === 'steps') return 'STEPS';
+  return 'POINTS';
+}
+
+function mapBadgeFromApi(item: BadgeApiResponse): Badge {
+  const baseBadge: Badge = {
+    id: item.id,
+    title: item.name,
+    description: item.description,
+    iconKey: item.iconKey,
+    iconGlyph: '🏆',
+    points: item.points,
+    isUnlocked: item.earned,
+    unlockedAt: formatBadgeEarnedDate(item.earnedAt),
+  };
+  const canonicalKey = resolveCanonicalBadgeIconKey(baseBadge);
+  const palette = BADGE_VISUAL_BY_ICON_KEY[canonicalKey];
+  return {
+    ...baseBadge,
+    iconGlyph: palette.glyph,
+    iconName: palette.iconName,
+    accentColor: palette.primaryColor,
+    secondaryColor: palette.secondaryColor,
+    darkCanvasColor: palette.darkCanvasColor,
+    glowColor: palette.glowColor,
+  };
+}
+
+function mapLeaderboardEntryFromApi(
+  entry: LeaderboardEntryApiResponse,
+  metric: LeaderboardMetric,
+  activeUserId: string | null
+): LeaderboardEntry {
+  const isCurrentUser = Boolean(activeUserId && entry.userId === activeUserId);
+  const unit = metric === 'streak' ? 'ngày' : metric === 'steps' ? 'bước' : 'đ';
+  const subtitle =
+    metric === 'streak'
+      ? entry.value > 0
+        ? `Chuỗi ${entry.value} ngày`
+        : 'Chưa có chuỗi ngày'
+      : metric === 'steps'
+      ? 'Tuần này'
+      : isCurrentUser
+      ? 'Điểm tích lũy tuần'
+      : 'Thành viên';
+
+  return {
+    rank: entry.rank,
+    id: entry.userId,
+    name: isCurrentUser ? `${entry.displayName} (Bạn)` : entry.displayName,
+    avatarGlyph: isCurrentUser ? '⭐' : '👤',
+    avatarUrl: resolveMediaImageUri(entry.avatarUrl, API_BASE_URL) ?? undefined,
+    score: entry.value,
+    unit,
+    isCurrentUser,
+    streakDays: metric === 'streak' ? entry.value : undefined,
+    subtitle,
+  };
+}
 
 function formatRequestTimestamp(isoString: string): string {
   const date = new Date(isoString);
@@ -110,7 +184,9 @@ export type GamificationContextValue = {
   streakError: string | null;
   refreshStreak: () => Promise<StreakInfo | null>;
   badges: Badge[];
-  challenges: Challenge[];
+  isBadgesLoading: boolean;
+  badgesError: string | null;
+  refreshBadges: (force?: boolean) => Promise<Badge[] | null>;
   friends: Friend[];
   isFriendsLoading: boolean;
   refreshFriends: (force?: boolean) => Promise<void>;
@@ -123,11 +199,13 @@ export type GamificationContextValue = {
   outgoingRequests: FriendRequest[];
   isFriendRequestsLoading: boolean;
   refreshFriendRequests: (force?: boolean) => Promise<void>;
+  isLeaderboardLoading: boolean;
+  leaderboardError: string | null;
+  refreshLeaderboard: (metric?: LeaderboardMetric, force?: boolean) => Promise<void>;
   activeToast: GameEvent | null;
   userPoints: number;
   freezeStreak: () => boolean;
   unlockBadge: (badgeId: string) => void;
-  joinChallenge: (challengeId: string) => void;
   sendFriendRequest: (username: string) => boolean;
   sendFriendRequestToUser: (
     target: SendFriendRequestTarget
@@ -140,10 +218,14 @@ export type GamificationContextValue = {
   cancelFriendRequest: (requestId: string) => Promise<{ success: boolean; message: string }>;
   unfriend: (friendId: string) => Promise<{ success: boolean; message: string }>;
   toggleSharingPrivacy: () => void;
-  updateGameSettings: (newSettings: Partial<GameSettings>) => void;
+  updateGameSettings: (
+    newSettings: Partial<GameSettings>
+  ) => Promise<{ success: boolean; message?: string }>;
   getLeaderboard: (metric: LeaderboardMetric) => LeaderboardEntry[];
+  getLeaderboardMe: (metric: LeaderboardMetric) => LeaderboardEntry | null;
+  getLeaderboardPeriod: (metric: LeaderboardMetric) => LeaderboardPeriod | null;
+  isLeaderboardMetricDisabled: (metric: LeaderboardMetric) => boolean;
   searchUsers: (query: string) => Promise<UserSearchResult[]>;
-  getChallengeById: (id: string) => Challenge | undefined;
   getFriendById: (id: string) => Friend | undefined;
   dismissToast: () => void;
   triggerGameEvent: (event: GameEvent) => void;
@@ -164,10 +246,18 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   const loadedKeyRef = useRef<string | null>(null);
 
   const [badges, setBadges] = useState<Badge[]>(createInitialBadges);
-  const [challenges, setChallenges] = useState<Challenge[]>(createInitialChallenges);
+  const [isBadgesLoading, setIsBadgesLoading] = useState(false);
+  const [badgesError, setBadgesError] = useState<string | null>(null);
+  const [leaderboards, setLeaderboards] = useState<Record<LeaderboardMetric, LeaderboardMetricCache | null>>(
+    createInitialLeaderboards
+  );
+  const [isLeaderboardLoading, setIsLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
   const [friends, setFriends] = useState<Friend[]>(IS_DEMO_MODE ? INITIAL_FRIENDS : []);
   const [isFriendsLoading, setIsFriendsLoading] = useState(false);
   const [gameSettings, setGameSettings] = useState<GameSettings>(createInitialGameSettings);
+  const gameSettingsRef = useRef<GameSettings>(gameSettings);
+  gameSettingsRef.current = gameSettings;
   const [isGameSettingsLoading, setIsGameSettingsLoading] = useState(false);
   const [gameSettingsError, setGameSettingsError] = useState<string | null>(null);
   const [incomingRequests, setIncomingRequests] = useState<FriendRequest[]>(
@@ -208,6 +298,14 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
   foodLogsRef.current = nutrition?.state.foodLogs;
   const lastStreakFetchRef = useRef<number>(0);
   const inFlightStreakRef = useRef<Promise<StreakInfo | null> | null>(null);
+  const lastBadgesFetchRef = useRef<number>(0);
+  const inFlightBadgesRef = useRef<Promise<Badge[] | null> | null>(null);
+  const lastLeaderboardFetchRef = useRef<Record<LeaderboardMetric, number>>({
+    points: 0,
+    streak: 0,
+    steps: 0,
+  });
+  const inFlightLeaderboardRef = useRef<Partial<Record<LeaderboardMetric, Promise<void>>>>({});
   const lastGameSettingsFetchRef = useRef<number>(0);
   const inFlightGameSettingsRef = useRef<Promise<GameSettings | null> | null>(null);
   const lastFriendRequestsFetchRef = useRef<number>(0);
@@ -275,6 +373,110 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     inFlightStreakRef.current = promise;
     return promise;
   }, []);
+
+  const refreshBadges = useCallback(async (force = false): Promise<Badge[] | null> => {
+    if (IS_DEMO_MODE) {
+      return null;
+    }
+    if (inFlightBadgesRef.current) {
+      return inFlightBadgesRef.current;
+    }
+    if (!force && Date.now() - lastBadgesFetchRef.current < 5000) {
+      return null;
+    }
+
+    const promise = (async () => {
+      try {
+        const token = await getAccessToken();
+        if (!token) {
+          return null;
+        }
+        setIsBadgesLoading(true);
+        setBadgesError(null);
+        const res = await getBadgesApi();
+        const mapped = (Array.isArray(res) ? res : []).map(mapBadgeFromApi);
+        setBadges(mapped);
+        lastBadgesFetchRef.current = Date.now();
+        return mapped;
+      } catch (err) {
+        const msg = getBadgesApiErrorMessage(err);
+        setBadgesError(msg);
+        console.warn('[GamificationProvider] getBadges failed (offline fallback active):', err);
+        return null;
+      } finally {
+        setIsBadgesLoading(false);
+        inFlightBadgesRef.current = null;
+      }
+    })();
+
+    inFlightBadgesRef.current = promise;
+    return promise;
+  }, []);
+
+  const refreshLeaderboard = useCallback(
+    async (metric: LeaderboardMetric = 'points', force = false): Promise<void> => {
+      if (IS_DEMO_MODE) {
+        return;
+      }
+      const existing = inFlightLeaderboardRef.current[metric];
+      if (existing) {
+        return existing;
+      }
+      if (!force && Date.now() - lastLeaderboardFetchRef.current[metric] < 5000) {
+        return;
+      }
+
+      const promise = (async () => {
+        try {
+          const token = await getAccessToken();
+          if (!token) {
+            return;
+          }
+          setIsLeaderboardLoading(true);
+          setLeaderboardError(null);
+          const res = await getFriendsLeaderboardApi(toBackendLeaderboardMetric(metric));
+          const entries = (Array.isArray(res.entries) ? res.entries : []).map((entry) =>
+            mapLeaderboardEntryFromApi(entry, metric, activeUserId)
+          );
+          const me = res.me ? mapLeaderboardEntryFromApi(res.me, metric, activeUserId) : null;
+          setLeaderboards((prev) => ({
+            ...prev,
+            [metric]: {
+              entries,
+              me,
+              period: res.period ?? null,
+              disabled: false,
+            },
+          }));
+          lastLeaderboardFetchRef.current[metric] = Date.now();
+        } catch (err) {
+          if (isLeaderboardMetricDisabledError(err)) {
+            setLeaderboards((prev) => ({
+              ...prev,
+              [metric]: {
+                entries: [],
+                me: null,
+                period: null,
+                disabled: true,
+              },
+            }));
+            lastLeaderboardFetchRef.current[metric] = Date.now();
+            return;
+          }
+          const msg = getLeaderboardApiErrorMessage(err);
+          setLeaderboardError(msg);
+          console.warn(`[GamificationProvider] getFriendsLeaderboard(${metric}) failed:`, err);
+        } finally {
+          setIsLeaderboardLoading(false);
+          delete inFlightLeaderboardRef.current[metric];
+        }
+      })();
+
+      inFlightLeaderboardRef.current[metric] = promise;
+      return promise;
+    },
+    [activeUserId]
+  );
 
   const refreshGameSettings = useCallback(async (force = false): Promise<GameSettings | null> => {
     if (IS_DEMO_MODE) {
@@ -351,7 +553,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
             user: {
               id: otherUser.id,
               displayName: otherUser.displayName,
-              avatarUrl: otherUser.avatarUrl ?? undefined,
+              avatarUrl: resolveMediaImageUri(otherUser.avatarUrl, API_BASE_URL) ?? undefined,
             },
             status: item.status,
             createdAt: formatRequestTimestamp(item.createdAt),
@@ -409,7 +611,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
           const userObj = item.user;
           const id = userObj?.id ?? item.id;
           const displayName = userObj?.displayName ?? item.displayName ?? item.name ?? 'Người dùng Kallo';
-          const avatarUrl = (userObj?.avatarUrl ?? item.avatarUrl) || undefined;
+          const avatarUrl = resolveMediaImageUri(userObj?.avatarUrl ?? item.avatarUrl, API_BASE_URL) ?? undefined;
           const sinceRaw = item.since ?? item.friendsSince ?? item.createdAt;
           return {
             id,
@@ -418,7 +620,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
             avatarGlyph: '😊',
             avatarUrl,
             streak: item.streak ?? item.currentStreak ?? 0,
-            challengeScore: item.challengeScore ?? item.points ?? 0,
+            points: item.points ?? 0,
             weeklySteps: item.weeklySteps ?? 0,
             isSharing: item.isSharing ?? (item.sharePoints !== false || item.shareStreak !== false),
             status: 'friend',
@@ -447,7 +649,9 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     setStreak(createInitialStreak());
     setStreakError(null);
     setBadges(createInitialBadges());
-    setChallenges(createInitialChallenges());
+    setBadgesError(null);
+    setLeaderboards(createInitialLeaderboards());
+    setLeaderboardError(null);
     setFriends(IS_DEMO_MODE ? INITIAL_FRIENDS : []);
     setGameSettings(createInitialGameSettings());
     setGameSettingsError(null);
@@ -456,6 +660,10 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     setActiveToast(null);
     lastStreakFetchRef.current = 0;
     inFlightStreakRef.current = null;
+    lastBadgesFetchRef.current = 0;
+    inFlightBadgesRef.current = null;
+    lastLeaderboardFetchRef.current = { points: 0, streak: 0, steps: 0 };
+    inFlightLeaderboardRef.current = {};
     lastGameSettingsFetchRef.current = 0;
     inFlightGameSettingsRef.current = null;
     lastFriendRequestsFetchRef.current = 0;
@@ -477,7 +685,9 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
             const parsed = JSON.parse(data);
             if (parsed.streak) setStreak(parsed.streak);
             if (Array.isArray(parsed.badges)) setBadges(parsed.badges);
-            if (Array.isArray(parsed.challenges)) setChallenges(parsed.challenges);
+            if (parsed.leaderboards && typeof parsed.leaderboards === 'object') {
+              setLeaderboards((prev) => ({ ...prev, ...parsed.leaderboards }));
+            }
             if (Array.isArray(parsed.friends)) setFriends(parsed.friends);
             if (parsed.gameSettings) {
               const cachedSettings = parsed.gameSettings as GameSettings;
@@ -507,10 +717,12 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     };
   }, [storageKey]);
 
-  // Fetch streak, game settings, friend requests & friends list once cache is ready and user is signed in
+  // Fetch streak, badges, leaderboard, game settings, friend requests & friends list once cache is ready and user is signed in
   useEffect(() => {
     if (isReady && (!auth || auth.status === 'signedIn')) {
       void refreshStreak();
+      void refreshBadges();
+      void refreshLeaderboard('points');
       void refreshGameSettings();
       void refreshFriendRequests();
       void refreshFriends();
@@ -520,6 +732,8 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     auth?.status,
     activeUserId,
     refreshStreak,
+    refreshBadges,
+    refreshLeaderboard,
     refreshGameSettings,
     refreshFriendRequests,
     refreshFriends,
@@ -533,7 +747,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         JSON.stringify({
           streak,
           badges,
-          challenges,
+          leaderboards,
           friends,
           gameSettings,
           incomingRequests,
@@ -541,7 +755,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         })
       ).catch(() => undefined);
     }
-  }, [isReady, storageKey, streak, badges, challenges, friends, gameSettings, incomingRequests, outgoingRequests]);
+  }, [isReady, storageKey, streak, badges, leaderboards, friends, gameSettings, incomingRequests, outgoingRequests]);
 
   const dismissToast = useCallback(() => {
     setActiveToast(null);
@@ -567,12 +781,21 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
       setBadges((prev) =>
         prev.map((b) => {
           if (b.id === badgeId && !b.isUnlocked) {
-            const unlockedBadge = { ...b, isUnlocked: true, unlockedAt: new Date().toISOString() };
+            const unlockedBadge = {
+              ...b,
+              isUnlocked: true,
+              unlockedAt: formatBadgeEarnedDate(new Date().toISOString()),
+            };
             triggerGameEvent({
               type: 'BADGE_EARNED',
               version: 1,
               ts: new Date().toISOString(),
-              payload: { badgeTitle: b.title, iconGlyph: b.iconGlyph, points: b.points ?? 50 },
+              payload: {
+                badge: { id: b.id, name: b.title, iconKey: b.iconKey ?? null },
+                badgeTitle: b.title,
+                iconGlyph: b.iconGlyph,
+                points: b.points ?? 0,
+              },
             });
             return unlockedBadge;
           }
@@ -582,12 +805,6 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     },
     [triggerGameEvent]
   );
-
-  const joinChallenge = useCallback((challengeId: string) => {
-    setChallenges((prev) =>
-      prev.map((c) => (c.id === challengeId ? { ...c, isJoined: true } : c))
-    );
-  }, []);
 
   const sendFriendRequest = useCallback(
     (username: string): boolean => {
@@ -602,7 +819,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         username: clean,
         avatarGlyph: '👋',
         streak: 1,
-        challengeScore: 50,
+        points: 50,
         weeklySteps: 12000,
         isSharing: true,
         status: 'pending_sent',
@@ -695,6 +912,22 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
       try {
         const created = await sendFriendRequestApi(payload);
         const addressee = created.addressee;
+        const resolvedAvatar = resolveMediaImageUri(addressee.avatarUrl, API_BASE_URL) ?? undefined;
+        if (created.status === 'ACCEPTED') {
+          setIncomingRequests((prev) =>
+            prev.filter((r) => r.id !== created.id && r.user.id !== addressee.id)
+          );
+          setOutgoingRequests((prev) =>
+            prev.filter((r) => r.id !== created.id && r.user.id !== addressee.id)
+          );
+          void refreshFriends(true);
+          void refreshBadges(true);
+          void refreshLeaderboard('points', true);
+          return {
+            success: true,
+            message: `Bạn và ${addressee.displayName || label} đã trở thành bạn bè!`,
+          };
+        }
         setOutgoingRequests((prev) => {
           if (prev.some((r) => r.id === created.id || r.user.id === addressee.id)) {
             return prev;
@@ -706,10 +939,10 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
               user: {
                 id: addressee.id,
                 displayName: addressee.displayName,
-                avatarUrl: addressee.avatarUrl,
+                avatarUrl: resolvedAvatar,
               },
               status: created.status,
-              createdAt: created.createdAt,
+              createdAt: formatRequestTimestamp(created.createdAt),
             },
           ];
         });
@@ -724,7 +957,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         };
       }
     },
-    [activeUserId, friends, gameSettings.friendCode, sendFriendRequest]
+    [activeUserId, friends, gameSettings.friendCode, refreshBadges, refreshFriends, refreshLeaderboard, sendFriendRequest]
   );
 
   const acceptFriendRequest = useCallback((friendId: string) => {
@@ -766,7 +999,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
           avatarGlyph: '😊',
           avatarUrl: req.user.avatarUrl,
           streak: 0,
-          challengeScore: 0,
+          points: 0,
           weeklySteps: 0,
           isSharing: true,
           status: 'friend',
@@ -775,6 +1008,11 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         setFriends((prev) =>
           prev.some((f) => f.id === newFriend.id) ? prev : [...prev, newFriend]
         );
+        if (!IS_DEMO_MODE) {
+          void refreshFriends(true);
+          void refreshBadges(true);
+          void refreshLeaderboard('points', true);
+        }
         return {
           success: true,
           message: `Bạn và ${req.user.displayName} đã trở thành bạn bè!`,
@@ -783,7 +1021,7 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
 
       return { success: true, message: 'Đã từ chối lời mời kết bạn' };
     },
-    [incomingRequests, triggerGameEvent]
+    [incomingRequests, refreshBadges, refreshFriends, refreshLeaderboard]
   );
 
   const cancelFriendRequest = useCallback(
@@ -823,22 +1061,60 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         }
       }
       setFriends((prev) => prev.filter((f) => f.id !== friendId));
+      if (!IS_DEMO_MODE) {
+        void refreshLeaderboard('points', true);
+      }
       return { success: true, message: 'Đã hủy kết bạn' };
     },
-    []
+    [refreshLeaderboard]
+  );
+
+  const updateGameSettings = useCallback(
+    async (newSettings: Partial<GameSettings>): Promise<{ success: boolean; message?: string }> => {
+      const previous = gameSettingsRef.current;
+      const next: GameSettings = { ...previous, ...newSettings };
+      gameSettingsRef.current = next;
+      setGameSettings(next);
+
+      if (IS_DEMO_MODE) {
+        return { success: true };
+      }
+
+      try {
+        setGameSettingsError(null);
+        const updated = await updateGameSettingsApi({
+          discoverable: next.discoverable,
+          shareStreak: next.shareStreak,
+          sharePoints: next.sharePoints,
+          shareSteps: next.shareSteps,
+        });
+        const merged: GameSettings = {
+          ...next,
+          ...updated,
+          friendCode: updated.friendCode ?? next.friendCode,
+        };
+        gameSettingsRef.current = merged;
+        setGameSettings(merged);
+        void refreshLeaderboard('points', true);
+        return { success: true };
+      } catch (err) {
+        gameSettingsRef.current = previous;
+        setGameSettings(previous);
+        const msg = getGameSettingsApiErrorMessage(err);
+        setGameSettingsError(msg);
+        return { success: false, message: msg };
+      }
+    },
+    [refreshLeaderboard]
   );
 
   const toggleSharingPrivacy = useCallback(() => {
-    setGameSettings((prev) => ({
-      ...prev,
-      sharePoints: !prev.sharePoints,
-      shareStreak: !prev.shareStreak,
-    }));
-  }, []);
-
-  const updateGameSettings = useCallback((newSettings: Partial<GameSettings>) => {
-    setGameSettings((prev) => ({ ...prev, ...newSettings }));
-  }, []);
+    const current = gameSettingsRef.current;
+    void updateGameSettings({
+      sharePoints: !current.sharePoints,
+      shareStreak: !current.shareStreak,
+    });
+  }, [updateGameSettings]);
 
   const searchUsers = useCallback(
     async (query: string): Promise<UserSearchResult[]> => {
@@ -853,6 +1129,10 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         return MOCK_SEARCH_USERS.filter((u) => u.displayName.toLowerCase().includes(q));
       }
 
+      if (trimmed.length < 3) {
+        return [];
+      }
+
       let found = await searchUsersApi(trimmed);
       // Fallback to uppercase if user typed a lowercase 8-char friendCode and backend search is case-sensitive
       if (
@@ -863,16 +1143,13 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
         found = await searchUsersApi(trimmed.toUpperCase());
       }
 
-      return activeUserId ? found.filter((u) => u.id !== activeUserId) : found;
+      const mapped = found.map((u) => ({
+        ...u,
+        avatarUrl: resolveMediaImageUri(u.avatarUrl, API_BASE_URL) ?? undefined,
+      }));
+      return activeUserId ? mapped.filter((u) => u.id !== activeUserId) : mapped;
     },
     [activeUserId, gameSettings.friendCode]
-  );
-
-  const getChallengeById = useCallback(
-    (id: string): Challenge | undefined => {
-      return challenges.find((c) => c.id === id);
-    },
-    [challenges]
   );
 
   const getFriendById = useCallback(
@@ -882,20 +1159,53 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     [friends]
   );
 
-  const userPoints = IS_DEMO_MODE ? 720 : 0;
+  const userPoints = IS_DEMO_MODE ? 720 : (leaderboards.points?.me?.score ?? 0);
 
   const getLeaderboard = useCallback(
     (metric: LeaderboardMetric): LeaderboardEntry[] => {
-      return buildLeaderboard(metric, friends, {
-        name: auth?.user?.displayName || 'Tôi',
-        avatarUrl: auth?.user?.avatarUrl ?? undefined,
-        streak: streak.currentStreak,
-        challengeScore: userPoints,
-        weeklySteps: IS_DEMO_MODE ? 48500 : 0,
-        isSharing: gameSettings.sharePoints,
-      });
+      if (IS_DEMO_MODE) {
+        return buildLeaderboard(metric, friends, {
+          name: auth?.user?.displayName || 'Tôi',
+          avatarUrl: auth?.user?.avatarUrl ?? undefined,
+          streak: streak.currentStreak,
+          points: userPoints,
+          weeklySteps: 48500,
+          isSharing: gameSettings.sharePoints,
+        });
+      }
+      return leaderboards[metric]?.entries ?? [];
     },
-    [auth?.user?.avatarUrl, auth?.user?.displayName, friends, streak.currentStreak, userPoints, gameSettings.sharePoints]
+    [auth?.user?.avatarUrl, auth?.user?.displayName, friends, gameSettings.sharePoints, leaderboards, streak.currentStreak, userPoints]
+  );
+
+  const getLeaderboardMe = useCallback(
+    (metric: LeaderboardMetric): LeaderboardEntry | null => {
+      if (IS_DEMO_MODE) {
+        return getLeaderboard(metric).find((e) => e.isCurrentUser) ?? null;
+      }
+      return leaderboards[metric]?.me ?? null;
+    },
+    [getLeaderboard, leaderboards]
+  );
+
+  const getLeaderboardPeriod = useCallback(
+    (metric: LeaderboardMetric): LeaderboardPeriod | null => {
+      if (IS_DEMO_MODE) {
+        return null;
+      }
+      return leaderboards[metric]?.period ?? null;
+    },
+    [leaderboards]
+  );
+
+  const isLeaderboardMetricDisabled = useCallback(
+    (metric: LeaderboardMetric): boolean => {
+      if (IS_DEMO_MODE) {
+        return false;
+      }
+      return Boolean(leaderboards[metric]?.disabled);
+    },
+    [leaderboards]
   );
 
   const value: GamificationContextValue = {
@@ -904,7 +1214,9 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     streakError,
     refreshStreak,
     badges,
-    challenges,
+    isBadgesLoading,
+    badgesError,
+    refreshBadges,
     friends,
     isFriendsLoading,
     refreshFriends,
@@ -917,11 +1229,13 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     outgoingRequests,
     isFriendRequestsLoading,
     refreshFriendRequests,
+    isLeaderboardLoading,
+    leaderboardError,
+    refreshLeaderboard,
     activeToast,
     userPoints,
     freezeStreak,
     unlockBadge,
-    joinChallenge,
     sendFriendRequest,
     sendFriendRequestToUser,
     acceptFriendRequest,
@@ -931,8 +1245,10 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     toggleSharingPrivacy,
     updateGameSettings,
     getLeaderboard,
+    getLeaderboardMe,
+    getLeaderboardPeriod,
+    isLeaderboardMetricDisabled,
     searchUsers,
-    getChallengeById,
     getFriendById,
     dismissToast,
     triggerGameEvent,

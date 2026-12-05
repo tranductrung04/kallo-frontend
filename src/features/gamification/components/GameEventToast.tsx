@@ -77,14 +77,7 @@ export function GameEventToast() {
     handleDismiss();
 
     if (type === 'BADGE_EARNED') {
-      navigation.navigate('BadgesChallenges');
-    } else if (type === 'CHALLENGE_COMPLETED') {
-      const challengeId = activeToast.payload?.challengeId as string;
-      if (challengeId) {
-        navigation.navigate('ChallengeDetail', { challengeId });
-      } else {
-        navigation.navigate('BadgesChallenges');
-      }
+      navigation.navigate('Badges');
     } else if (type === 'STREAK_UPDATED') {
       navigation.navigate('StreakDetail');
     } else if (type === 'FRIEND_REQUEST_RECEIVED') {
@@ -100,8 +93,6 @@ export function GameEventToast() {
     switch (activeToast.type) {
       case 'BADGE_EARNED':
         return <TrophyIcon size={24} color={c.brandPrimary} />;
-      case 'CHALLENGE_COMPLETED':
-        return <SparklesIcon size={24} color={c.vipStreak} />;
       case 'STREAK_UPDATED':
         return <FlameIcon size={24} color={c.macroProtein} />;
       case 'FRIEND_REQUEST_RECEIVED':
@@ -115,16 +106,16 @@ export function GameEventToast() {
   const renderContent = () => {
     const payload = activeToast.payload ?? {};
     switch (activeToast.type) {
-      case 'BADGE_EARNED':
+      case 'BADGE_EARNED': {
+        const badgeName =
+          (payload.badge as { name?: string } | undefined)?.name ??
+          (payload.badgeTitle as string | undefined) ??
+          'Huy hiệu vinh danh';
         return {
           title: 'Huy hiệu mới!',
-          message: `Bạn vừa mở khóa: ${payload.badgeTitle ?? 'Huy hiệu vinh danh'}`,
+          message: `Bạn vừa mở khóa: ${badgeName}`,
         };
-      case 'CHALLENGE_COMPLETED':
-        return {
-          title: 'Thử thách hoàn thành!',
-          message: `${payload.challengeTitle ?? 'Thử thách sức khỏe'} (+${payload.points ?? 100}đ)`,
-        };
+      }
       case 'STREAK_UPDATED':
         return {
           title: 'Chuỗi Streak cập nhật!',

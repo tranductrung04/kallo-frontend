@@ -93,18 +93,20 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const {
     streak,
     badges,
-    challenges,
     friends,
     incomingRequests,
     userPoints,
     getLeaderboard,
+    getLeaderboardMe,
+    refreshLeaderboard,
     refreshStreak,
   } = useGamification();
 
-  const pointsLeaderboard = useMemo(() => getLeaderboard('challenge'), [getLeaderboard]);
+  const pointsLeaderboard = useMemo(() => getLeaderboard('points'), [getLeaderboard]);
+  const pointsMe = useMemo(() => getLeaderboardMe('points'), [getLeaderboardMe]);
   const userRankEntry = useMemo(
-    () => pointsLeaderboard.find((e) => e.isCurrentUser),
-    [pointsLeaderboard]
+    () => pointsLeaderboard.find((e) => e.isCurrentUser) ?? pointsMe ?? undefined,
+    [pointsLeaderboard, pointsMe]
   );
   const userRank = userRankEntry ? userRankEntry.rank : null;
 
@@ -117,11 +119,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
     if (!higherPlayer || !userRankEntry) return 0;
     return Math.max(1, higherPlayer.score - userRankEntry.score + 1);
   }, [higherPlayer, userRankEntry]);
-
-  const activeChallenge = useMemo(
-    () => challenges.find((c) => c.isJoined && !c.isCompleted),
-    [challenges]
-  );
 
   const [healthProfile, setHealthProfile] = useState<HealthProfileResponse | null>(null);
 
@@ -152,9 +149,10 @@ export function HomeDashboardScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       void refreshStreak();
+      void refreshLeaderboard('points');
       void loadHealthProfileData();
       void refreshDateData?.(selectedDate);
-    }, [refreshStreak, loadHealthProfileData, refreshDateData, selectedDate])
+    }, [refreshStreak, refreshLeaderboard, loadHealthProfileData, refreshDateData, selectedDate])
   );
   const [calendarModalVisible, setCalendarModalVisible] = useState(false);
   const [calorieGoalModalVisible, setCalorieGoalModalVisible] = useState(false);
@@ -181,10 +179,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
   const unlockedBadgesCount = useMemo(
     () => badges.filter((b) => b.isUnlocked).length,
     [badges]
-  );
-  const joinedChallengesCount = useMemo(
-    () => challenges.filter((c) => c.isJoined).length,
-    [challenges]
   );
 
   const latestActivityName = useMemo(() => {
@@ -1059,7 +1053,7 @@ export function HomeDashboardScreen({ navigation }: Props) {
             </View>
           </AppCard>
 
-          {/* ── 10. Game Hub & Thử thách (Gamification Section) ─────────── */}
+          {/* ── 10. Game Hub (Gamification Section) ────────────────────── */}
           <View style={styles.sectionBlock}>
             <View style={styles.sectionHeaderRow}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -1161,7 +1155,7 @@ export function HomeDashboardScreen({ navigation }: Props) {
                     <LightningIcon size={14} color={colors.vipStreak} />
                     {!userRank ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Tham gia thử thách để xuất hiện trên BXH
+                        Mở khóa huy hiệu để tích điểm lên BXH
                       </AppText>
                     ) : userRank === 1 ? (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
@@ -1173,7 +1167,7 @@ export function HomeDashboardScreen({ navigation }: Props) {
                       </AppText>
                     ) : (
                       <AppText variant="caption" color={colors.textSecondary} numberOfLines={1}>
-                        Hoàn thành thử thách để bứt phá thứ hạng
+                        Duy trì chuỗi ngày để bứt phá thứ hạng
                       </AppText>
                     )}
                   </View>
@@ -1186,51 +1180,6 @@ export function HomeDashboardScreen({ navigation }: Props) {
                   </View>
                 </View>
               </TouchableOpacity>
-
-              {/* Active Challenge Card (nếu người dùng có thử thách đang tham gia) */}
-              {activeChallenge && (
-                <AppCard
-                  style={styles.communityCard}
-                  onPress={() => root?.navigate('ChallengeDetail', { challengeId: activeChallenge.id })}
-                  accessibilityLabel={`Thử thách: ${activeChallenge.title}`}
-                >
-                  <View
-                    style={[
-                      styles.communityIconBox,
-                      {
-                        backgroundColor:
-                          activeChallenge.category === 'water'
-                            ? colors.brandSoftTint
-                            : theme.scheme === 'dark'
-                              ? 'rgba(245, 158, 11, 0.15)'
-                              : 'rgba(217, 119, 6, 0.12)',
-                      },
-                    ]}
-                  >
-                    {activeChallenge.category === 'water' ? (
-                      <DropletIcon size={22} color={colors.trackerWater} />
-                    ) : (
-                      <TrophyIcon size={22} color={colors.vipStreak} />
-                    )}
-                  </View>
-                  <View style={styles.communityTextWrap}>
-                    <AppText variant="labelLg" color={colors.textPrimary} numberOfLines={1}>
-                      {activeChallenge.title}
-                    </AppText>
-                    <AppText variant="caption" color={colors.textSecondary}>
-                      {activeChallenge.currentProgress.toLocaleString('vi-VN')}/{activeChallenge.targetProgress.toLocaleString('vi-VN')} {activeChallenge.unit} ({activeChallenge.targetProgress > 0 ? Math.min(100, Math.round((activeChallenge.currentProgress / activeChallenge.targetProgress) * 100)) : 0}%)
-                    </AppText>
-                  </View>
-                  <View style={styles.communityRightWrap}>
-                    <View style={[styles.incomingBadge, { backgroundColor: colors.vipStreakBg }]}>
-                      <AppText variant="labelSm" color={colors.vipStreak} style={{ fontSize: 11, fontWeight: '700' }}>
-                        +{activeChallenge.rewardPoints} đ
-                      </AppText>
-                    </View>
-                    <ChevronRightIcon size={20} color={colors.textDisabled} />
-                  </View>
-                </AppCard>
-              )}
             </View>
           </View>
         </View>

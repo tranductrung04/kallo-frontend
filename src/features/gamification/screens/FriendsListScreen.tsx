@@ -318,7 +318,7 @@ export function FriendsListScreen({ navigation }: Props) {
               Gắn kết lối sống lành mạnh
             </AppText>
             <AppText variant="bodySm" color={c.textSecondary} numberOfLines={2}>
-              Mời thêm bạn bè để cùng nhau hoàn thành thử thách mỗi ngày!
+              Mời thêm bạn bè để cùng nhau duy trì chuỗi ngày và thi đua sống khỏe mỗi ngày!
             </AppText>
           </View>
         </View>

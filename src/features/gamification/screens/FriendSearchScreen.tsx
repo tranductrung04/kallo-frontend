@@ -22,6 +22,7 @@ import {
   UserSingleIcon,
   UsersIcon,
 } from '@/components/icons';
+import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import type { UserSearchResult } from '../types';
@@ -71,7 +72,7 @@ export function FriendSearchScreen({ navigation }: Props) {
   const runSearch = useCallback(
     async (text: string) => {
       const trimmed = text.trim();
-      if (!trimmed) {
+      if (!trimmed || (!IS_DEMO_MODE && trimmed.length < 3)) {
         searchSeqRef.current += 1;
         setResults([]);
         setHasSearched(false);
@@ -110,7 +111,8 @@ export function FriendSearchScreen({ navigation }: Props) {
       debounceTimerRef.current = null;
     }
 
-    if (!text.trim()) {
+    const trimmed = text.trim();
+    if (!trimmed || (!IS_DEMO_MODE && trimmed.length < 3)) {
       searchSeqRef.current += 1;
       setResults([]);
       setHasSearched(false);
@@ -338,7 +340,19 @@ export function FriendSearchScreen({ navigation }: Props) {
           contentContainerStyle={styles.listContent}
           showsVerticalScrollIndicator={false}
           ListEmptyComponent={
-            isSearching ? (
+            !IS_DEMO_MODE && query.trim().length > 0 && query.trim().length < 3 ? (
+              <View style={styles.emptyWrap}>
+                <View style={[styles.emptyIconCircle, { backgroundColor: c.surfaceHigh }]}>
+                  <SearchIcon size={32} color={c.textSecondary} />
+                </View>
+                <AppText variant="headlineSm" color={c.textPrimary} align="center">
+                  Nhập thêm ký tự
+                </AppText>
+                <AppText variant="bodySm" color={c.textSecondary} align="center">
+                  Nhập ít nhất 3 ký tự hoặc mã kết bạn 8 ký tự để tìm kiếm
+                </AppText>
+              </View>
+            ) : isSearching ? (
               <View style={styles.emptyWrap}>
                 <ActivityIndicator size="small" color={c.brandPrimary} />
                 <AppText variant="bodySm" color={c.textSecondary} align="center">

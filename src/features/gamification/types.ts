@@ -27,46 +27,20 @@ export type BadgeIconName =
 
 export type Badge = {
   id: string;
-  code: string;
   title: string;
   description: string;
-  category: BadgeCategory;
+  category?: BadgeCategory;
   isUnlocked: boolean;
   unlockedAt?: string;
   iconKey?: string | null;
   iconGlyph: string;
-  points?: number;
+  points: number;
   condition?: string;
   iconName?: BadgeIconName | string;
   accentColor?: string;
   secondaryColor?: string;
   darkCanvasColor?: string;
   glowColor?: string;
-};
-
-export type ChallengeStatus = 'available' | 'joined' | 'completed' | 'expired';
-
-export type Challenge = {
-  id: string;
-  title: string;
-  description: string;
-  durationDays: number;
-  currentDay: number;
-  targetProgress: number;
-  currentProgress: number;
-  unit: string;
-  rewardPoints: number;
-  isJoined: boolean;
-  isCompleted: boolean;
-  startDate?: string;
-  endDate?: string;
-  daysLeft?: number;
-  metric?: string;
-  badgeReward?: Badge | null;
-  status?: ChallengeStatus;
-  category?: 'water' | 'steps' | 'log' | 'calorie' | 'eating';
-  rewardBadgeTitle?: string;
-  highlightBadge?: string;
 };
 
 export type FriendStatus = 'friend' | 'pending_sent' | 'pending_received';
@@ -78,7 +52,7 @@ export type Friend = {
   avatarGlyph: string;
   avatarUrl?: string;
   streak: number;
-  challengeScore: number;
+  points: number;
   weeklySteps: number;
   isSharing: boolean;
   status: FriendStatus;
@@ -91,7 +65,19 @@ export type Friend = {
   mutualFriendsCount?: number;
 };
 
-export type LeaderboardMetric = 'streak' | 'challenge' | 'steps';
+export type LeaderboardMetric = 'points' | 'streak' | 'steps';
+
+export type LeaderboardPeriod = {
+  from: string;
+  to: string;
+};
+
+export type LeaderboardMetricCache = {
+  entries: LeaderboardEntry[];
+  me: LeaderboardEntry | null;
+  period: LeaderboardPeriod | null;
+  disabled?: boolean;
+};
 
 export type LeaderboardEntry = {
   rank: number;
@@ -143,7 +129,6 @@ export type GameSettings = {
 
 export type GameEventType =
   | 'BADGE_EARNED'
-  | 'CHALLENGE_COMPLETED'
   | 'STREAK_UPDATED'
   | 'FRIEND_REQUEST_RECEIVED'
   | 'FRIEND_REQUEST_ACCEPTED'

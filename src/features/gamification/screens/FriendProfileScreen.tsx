@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import {
   Image,
   ScrollView,
@@ -7,6 +7,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
 import {
@@ -14,10 +15,10 @@ import {
   ChevronLeftIcon,
   FlameIcon,
   FootprintsIcon,
-  LockClosedIcon,
   TrophyIcon,
   UserSingleIcon,
 } from '@/components/icons';
+import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { useGamification } from '../GamificationProvider';
@@ -28,12 +29,42 @@ export function FriendProfileScreen({ route, navigation }: Props) {
   const theme = useTheme();
   const { colors: c } = theme;
   const { friendUserId } = route.params;
-  const { getFriendById, unfriend } = useGamification();
+  const {
+    getFriendById,
+    unfriend,
+    getLeaderboard,
+    refreshLeaderboard,
+    isLeaderboardMetricDisabled,
+  } = useGamification();
   const { showAlert, showConfirm } = useAlert();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshLeaderboard('points');
+      void refreshLeaderboard('streak');
+    }, [refreshLeaderboard])
+  );
 
   const friend = useMemo(() => {
     return getFriendById(friendUserId);
   }, [getFriendById, friendUserId]);
+
+  const pointsBoard = getLeaderboard('points');
+  const streakBoard = getLeaderboard('streak');
+  const stepsBoard = getLeaderboard('steps');
+  const pointsEntry = useMemo(
+    () => pointsBoard.find((e) => e.id === friendUserId),
+    [pointsBoard, friendUserId]
+  );
+  const streakEntry = useMemo(
+    () => streakBoard.find((e) => e.id === friendUserId),
+    [streakBoard, friendUserId]
+  );
+  const stepsEntry = useMemo(
+    () => stepsBoard.find((e) => e.id === friendUserId),
+    [stepsBoard, friendUserId]
+  );
+  const stepsDisabled = isLeaderboardMetricDisabled('steps');
 
   if (!friend) {
     return (
@@ -127,7 +158,7 @@ export function FriendProfileScreen({ route, navigation }: Props) {
             <TrophyIcon size={26} color={c.brandPrimary} />
             <View style={styles.statLabelWrap}>
               <AppText variant="caption" color={c.textSecondary} align="center">
-                Điểm Thử thách
+                Điểm tuần
               </AppText>
             </View>
             <AppText
@@ -139,7 +170,11 @@ export function FriendProfileScreen({ route, navigation }: Props) {
               minimumFontScale={0.68}
               style={[styles.bold, styles.statValueText]}
             >
-              {friend.challengeScore.toLocaleString('vi-VN')} đ
+              {IS_DEMO_MODE
+                ? `${friend.points.toLocaleString('vi-VN')} đ`
+                : pointsEntry
+                  ? `${pointsEntry.score.toLocaleString('vi-VN')} đ`
+                  : 'Đã ẩn'}
             </AppText>
           </AppCard>
 
@@ -159,7 +194,11 @@ export function FriendProfileScreen({ route, navigation }: Props) {
               minimumFontScale={0.68}
               style={[styles.bold, styles.statValueText]}
             >
-              {friend.streak.toLocaleString('vi-VN')} ngày
+              {IS_DEMO_MODE
+                ? `${friend.streak.toLocaleString('vi-VN')} ngày`
+                : streakEntry
+                  ? `${streakEntry.score.toLocaleString('vi-VN')} ngày`
+                  : 'Đã ẩn'}
             </AppText>
           </AppCard>
 
@@ -179,7 +218,11 @@ export function FriendProfileScreen({ route, navigation }: Props) {
               minimumFontScale={0.68}
               style={[styles.bold, styles.statValueText]}
             >
-              {friend.weeklySteps.toLocaleString('vi-VN')}
+              {IS_DEMO_MODE
+                ? friend.weeklySteps.toLocaleString('vi-VN')
+                : stepsDisabled || !stepsEntry
+                  ? 'Chưa mở'
+                  : stepsEntry.score.toLocaleString('vi-VN')}
             </AppText>
           </AppCard>
         </View>

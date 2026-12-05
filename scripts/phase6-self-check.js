@@ -82,8 +82,12 @@ const gameUtils = fs.readFileSync(path.join(root, 'src', 'features', 'gamificati
 assert.match(gameUtils, /checkDailyGoalAchieved/);
 assert.match(gameUtils, /buildLeaderboard/);
 assert.match(gameUtils, /INITIAL_BADGES/);
-assert.match(gameUtils, /INITIAL_CHALLENGES/);
 assert.match(gameUtils, /INITIAL_FRIENDS/);
+
+const gameApi = fs.readFileSync(path.join(root, 'src', 'features', 'gamification', 'api.ts'), 'utf8');
+assert.match(gameApi, /getBadgesApi/);
+assert.match(gameApi, /getFriendsLeaderboardApi/);
+assert.match(gameApi, /updateGameSettingsApi/);
 
 // Check AC rule: Daily goal requires >= 2 meals and calories within +-10%
 const goalCal = 2000;
@@ -91,9 +95,11 @@ const tolerance10 = goalCal * 0.1; // 200 kcal
 assert.equal(Math.abs(2050 - goalCal) <= tolerance10, true, '2050 kcal is within +-10% of 2000');
 assert.equal(Math.abs(2250 - goalCal) <= tolerance10, false, '2250 kcal is outside +-10% of 2000');
 
-// 5. Check Privacy (FR-GAM-07): Leaderboard must never expose user's absolute weight
+// 5. Check Privacy (FR-GAM-07): Leaderboard must never expose user's absolute weight and Challenge/Badge.code are removed
 const gameTypes = fs.readFileSync(path.join(root, 'src', 'features', 'gamification', 'types.ts'), 'utf8');
 assert.doesNotMatch(gameTypes, /weight.*LeaderboardEntry/, 'LeaderboardEntry must never contain weight');
+assert.doesNotMatch(gameTypes, /export type Challenge\b/, 'Challenge type must be removed');
+assert.doesNotMatch(gameTypes, /\bcode:\s*string/, 'Badge type must not require code');
 
 // 6. Verify required screens and provider files exist
 const requiredFiles = [
@@ -112,9 +118,9 @@ const requiredFiles = [
   'src/features/gamification/types.ts',
   'src/features/gamification/utils.ts',
   'src/features/gamification/GamificationProvider.tsx',
+  'src/features/gamification/screens/GameHubScreen.tsx',
   'src/features/gamification/screens/StreakDetailModal.tsx',
   'src/features/gamification/screens/BadgesScreen.tsx',
-  'src/features/gamification/screens/ChallengesScreen.tsx',
   'src/features/gamification/screens/FriendsLeaderboardScreen.tsx',
   'src/features/gamification/index.ts',
 ];

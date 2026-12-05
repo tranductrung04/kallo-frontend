@@ -1,28 +1,23 @@
-import React, { useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import Svg, { Circle } from 'react-native-svg';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { AppText } from '@/components/common';
 import {
-  BadgeCheckIcon,
-  BellIcon,
-  BookOpenIcon,
-  CalendarIcon,
   CheckIcon,
   ChevronLeftIcon,
-  CrownIcon,
-  FlameIcon,
   LockClosedIcon,
   StarIcon,
   TrophyIcon,
-  UserSingleIcon,
-  UsersIcon,
 } from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme, type ThemeContextValue } from '@/theme';
@@ -36,14 +31,19 @@ import { BadgeIcon } from '../components/BadgeIcon';
 export interface BadgesScreenProps {
   navigation: NativeStackNavigationProp<RootStackParamList, any>;
   hideTopBar?: boolean;
-  onTabChange?: (tab: 'challenges' | 'badges') => void;
 }
 
-export function BadgesScreen({ navigation, hideTopBar, onTabChange }: BadgesScreenProps) {
+export function BadgesScreen({ navigation, hideTopBar }: BadgesScreenProps) {
   const theme = useTheme();
   const { colors: c } = theme;
   const styles = useMemo(() => createStyles(theme), [theme]);
-  const { badges } = useGamification();
+  const { badges, isBadgesLoading, badgesError, refreshBadges } = useGamification();
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshBadges();
+    }, [refreshBadges])
+  );
 
   const [selectedBadge, setSelectedBadge] = useState<Badge | null>(null);
   const [celebratingBadge, setCelebratingBadge] = useState<Badge | null>(null);
@@ -69,7 +69,20 @@ export function BadgesScreen({ navigation, hideTopBar, onTabChange }: BadgesScre
 
   const content = (
     <>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={isBadgesLoading}
+            onRefresh={() => {
+              void refreshBadges(true);
+            }}
+            tintColor={c.brandPrimary}
+            colors={[c.brandPrimary]}
+          />
+        }
+      >
         <View style={styles.badgesSection}>
           {/* Summary Card with Lavender Glow & Mini-Ring Progress */}
           <View style={[styles.summaryCard, { backgroundColor: c.surfaceMid }]}>
@@ -170,91 +183,137 @@ export function BadgesScreen({ navigation, hideTopBar, onTabChange }: BadgesScre
           </View>
 
           {/* 2-Column Badges Grid */}
-          <View style={styles.badgeGrid2Col}>
-            {filteredBadges.map((badge) => {
-              const isUnlocked = badge.isUnlocked;
-              const visuals = getBadgeVisualConfig(badge);
+          {isBadgesLoading && badges.length === 0 ? (
+            <View style={[styles.emptyStateCard, { backgroundColor: c.surfaceMid }]}>
+              <ActivityIndicator size="small" color={c.brandPrimary} />
+              <AppText variant="bodySm" color={c.textSecondary}>
+                Đang tải danh sách huy hiệu...
+              </AppText>
+            </View>
+          ) : badgesError && badges.length === 0 ? (
+            <View style={[styles.emptyStateCard, { backgroundColor: c.surfaceMid }]}>
+              <TrophyIcon size={28} color={c.textSecondary} />
+              <AppText variant="labelLg" color={c.textPrimary} style={styles.boldText}>
+                Không thể tải huy hiệu
+              </AppText>
+              <AppText variant="bodySm" color={c.textSecondary} align="center">
+                {badgesError}
+              </AppText>
+              <TouchableOpacity
+                style={[styles.retryBtn, { backgroundColor: c.brandAction }]}
+                onPress={() => {
+                  void refreshBadges(true);
+                }}
+                activeOpacity={0.85}
+              >
+                <AppText variant="labelMd" color="#FFFFFF" style={styles.boldText}>
+                  Thử lại
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          ) : filteredBadges.length === 0 ? (
+            <View style={[styles.emptyStateCard, { backgroundColor: c.surfaceMid }]}>
+              <TrophyIcon size={28} color={c.textSecondary} />
+              <AppText variant="labelLg" color={c.textPrimary} style={styles.boldText}>
+                {badgeFilter === 'earned'
+                  ? 'Chưa đạt huy hiệu nào'
+                  : badgeFilter === 'locked'
+                    ? 'Bạn đã mở khóa tất cả huy hiệu!'
+                    : 'Chưa có huy hiệu nào'}
+              </AppText>
+              <AppText variant="bodySm" color={c.textSecondary} align="center">
+                {badgeFilter === 'earned'
+                  ? 'Ghi nhận bữa ăn, duy trì chuỗi ngày và kết bạn để mở khóa huy hiệu nhé.'
+                  : 'Hãy tiếp tục duy trì thói quen sống khỏe mỗi ngày.'}
+              </AppText>
+            </View>
+          ) : (
+            <View style={styles.badgeGrid2Col}>
+              {filteredBadges.map((badge) => {
+                const isUnlocked = badge.isUnlocked;
+                const visuals = getBadgeVisualConfig(badge);
 
-              return (
-                <TouchableOpacity
-                  key={badge.id}
-                  activeOpacity={0.85}
-                  style={[
-                    styles.badgeGridCard,
-                    { backgroundColor: c.surfaceMid },
-                    !isUnlocked && { opacity: 0.88 },
-                  ]}
-                  onPress={() => setSelectedBadge(badge)}
-                >
-                  {/* Medallion Container */}
-                  <View style={styles.gridMedallionWrap}>
-                    <View
-                      style={[
-                        styles.gridMedallionCircle,
-                        isUnlocked
-                          ? { backgroundColor: visuals.primaryColor }
-                          : { backgroundColor: c.surfaceHigh },
-                      ]}
-                    >
-                      {renderGridBadgeIcon(visuals, isUnlocked)}
+                return (
+                  <TouchableOpacity
+                    key={badge.id}
+                    activeOpacity={0.85}
+                    style={[
+                      styles.badgeGridCard,
+                      { backgroundColor: c.surfaceMid },
+                      !isUnlocked && { opacity: 0.88 },
+                    ]}
+                    onPress={() => setSelectedBadge(badge)}
+                  >
+                    {/* Medallion Container */}
+                    <View style={styles.gridMedallionWrap}>
+                      <View
+                        style={[
+                          styles.gridMedallionCircle,
+                          isUnlocked
+                            ? { backgroundColor: visuals.primaryColor }
+                            : { backgroundColor: c.surfaceHigh },
+                        ]}
+                      >
+                        {renderGridBadgeIcon(visuals, isUnlocked)}
+                      </View>
+
+                      {/* Status Indicator Pin at Top-Right */}
+                      {isUnlocked ? (
+                        <View style={styles.unlockedPin}>
+                          <CheckIcon size={11} color="#FFFFFF" />
+                        </View>
+                      ) : (
+                        <View style={[styles.lockedPin, { backgroundColor: c.surfaceBorder }]}>
+                          <LockClosedIcon size={10} color={c.textSecondary} />
+                        </View>
+                      )}
                     </View>
 
-                    {/* Status Indicator Pin at Top-Right */}
-                    {isUnlocked ? (
-                      <View style={styles.unlockedPin}>
-                        <CheckIcon size={11} color="#FFFFFF" />
-                      </View>
-                    ) : (
-                      <View style={[styles.lockedPin, { backgroundColor: c.surfaceBorder }]}>
-                        <LockClosedIcon size={10} color={c.textSecondary} />
-                      </View>
-                    )}
-                  </View>
+                    {/* Title */}
+                    <AppText
+                      variant="labelLg"
+                      color={isUnlocked ? c.textPrimary : c.textSecondary}
+                      style={[styles.badgeCardTitle, isUnlocked && styles.boldText]}
+                      numberOfLines={1}
+                    >
+                      {badge.title}
+                    </AppText>
 
-                  {/* Title */}
-                  <AppText
-                    variant="labelLg"
-                    color={isUnlocked ? c.textPrimary : c.textSecondary}
-                    style={[styles.badgeCardTitle, isUnlocked && styles.boldText]}
-                    numberOfLines={1}
-                  >
-                    {badge.title}
-                  </AppText>
+                    {/* Points Chip */}
+                    <View
+                      style={[
+                        styles.badgePointsChip,
+                        {
+                          backgroundColor: isUnlocked
+                            ? c.vipStreakBg
+                            : c.surfaceHigh,
+                        },
+                      ]}
+                    >
+                      {isUnlocked && <StarIcon size={11} color={c.vipStreak} />}
+                      <AppText
+                        variant="labelSm"
+                        color={isUnlocked ? c.vipStreak : c.textSecondary}
+                        style={{ fontWeight: '700' }}
+                      >
+                        +{badge.points ?? 0} đ
+                      </AppText>
+                    </View>
 
-                  {/* Points Chip */}
-                  <View
-                    style={[
-                      styles.badgePointsChip,
-                      {
-                        backgroundColor: isUnlocked
-                          ? c.vipStreakBg
-                          : c.surfaceHigh,
-                      },
-                    ]}
-                  >
-                    {isUnlocked && <StarIcon size={11} color={c.vipStreak} />}
+                    {/* Date or Condition Status */}
                     <AppText
                       variant="labelSm"
-                      color={isUnlocked ? c.vipStreak : c.textSecondary}
-                      style={{ fontWeight: '700' }}
+                      color={isUnlocked ? c.textSecondary : c.textDisabled}
+                      style={{ marginTop: 2 }}
+                      numberOfLines={1}
                     >
-                      +{badge.points || 20} đ
+                      {isUnlocked ? (badge.unlockedAt ? `Đạt ${badge.unlockedAt}` : 'Đã đạt') : 'Chưa đạt'}
                     </AppText>
-                  </View>
-
-                  {/* Date or Condition Status */}
-                  <AppText
-                    variant="labelSm"
-                    color={isUnlocked ? c.textSecondary : c.textDisabled}
-                    style={{ marginTop: 2 }}
-                    numberOfLines={1}
-                  >
-                    {isUnlocked ? `Đạt ${badge.unlockedAt || '12/11/2026'}` : 'Chưa đạt'}
-                  </AppText>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          )}
         </View>
       </ScrollView>
 
@@ -301,28 +360,6 @@ export function BadgesScreen({ navigation, hideTopBar, onTabChange }: BadgesScre
             Huy hiệu
           </AppText>
         </View>
-
-        {/* Reward Points Pill */}
-        {/* <View
-          style={[
-            styles.rewardPill,
-            {
-              backgroundColor:
-                theme.scheme === 'dark'
-                  ? 'rgba(217, 119, 6, 0.22)'
-                  : '#FFDCC3',
-            },
-          ]}
-        >
-          {isSteps || isCalorie ? (
-            <StarIcon size={13} color={c.vipStreak} />
-          ) : (
-            <TrophyIcon size={13} color={c.vipStreak} />
-          )}
-          <AppText variant="labelSm" color={c.vipStreak} style={styles.boldText}>
-            +{challenge.rewardPoints} điểm
-          </AppText>
-        </View> */}
       </View>
 
       {content}
@@ -551,6 +588,18 @@ function createStyles(theme: ThemeContextValue) {
       paddingHorizontal: 8,
       paddingVertical: 3,
       borderRadius: 10,
+    },
+    emptyStateCard: {
+      borderRadius: 16,
+      padding: 28,
+      alignItems: 'center',
+      gap: 8,
+    },
+    retryBtn: {
+      marginTop: 6,
+      paddingHorizontal: 18,
+      paddingVertical: 9,
+      borderRadius: 16,
     },
     boldText: {
       fontWeight: '700',

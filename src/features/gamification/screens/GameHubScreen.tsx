@@ -1,6 +1,7 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Image,
+  RefreshControl,
   ScrollView,
   StyleSheet,
   TouchableOpacity,
@@ -11,15 +12,8 @@ import { useFocusEffect } from '@react-navigation/native';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { AppText } from '@/components/common';
 import {
-  BadgeCheckIcon,
-  BookOpenIcon,
-  CalendarIcon,
   ChevronLeftIcon,
-  CirclePlusIcon,
-  CrownIcon,
-  DropletsIcon,
   FlameIcon,
-  FootprintsIcon,
   GamepadIcon,
   GearSettingsIcon,
   LightningBoltIcon,
@@ -34,7 +28,7 @@ import {
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useGamification } from '../GamificationProvider';
-import { getBadgeVisualConfig } from '../utils';
+import { formatLeaderboardPeriod, getBadgeVisualConfig } from '../utils';
 import { BadgeIcon } from '../components/BadgeIcon';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'GameHub'>;
@@ -47,24 +41,49 @@ export function GameHubScreen({ navigation }: Props) {
   const {
     streak,
     friends,
+    refreshStreak,
+    refreshBadges,
+    refreshLeaderboard,
     refreshFriends,
     incomingRequests,
     refreshFriendRequests,
     userPoints,
-    challenges,
     badges,
     getLeaderboard,
+    getLeaderboardMe,
+    getLeaderboardPeriod,
   } = useGamification();
+  const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
+      void refreshStreak();
+      void refreshBadges();
+      void refreshLeaderboard('points');
       void refreshFriends();
       void refreshFriendRequests();
-    }, [refreshFriends, refreshFriendRequests])
+    }, [refreshStreak, refreshBadges, refreshLeaderboard, refreshFriends, refreshFriendRequests])
   );
 
-  const pointsLeaderboard = getLeaderboard('challenge');
-  const userRankEntry = pointsLeaderboard.find((e) => e.isCurrentUser);
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      await Promise.all([
+        refreshStreak(),
+        refreshBadges(true),
+        refreshLeaderboard('points', true),
+        refreshFriends(true),
+        refreshFriendRequests(true),
+      ]);
+    } finally {
+      setRefreshing(false);
+    }
+  }, [refreshStreak, refreshBadges, refreshLeaderboard, refreshFriends, refreshFriendRequests]);
+
+  const pointsLeaderboard = getLeaderboard('points');
+  const pointsMe = getLeaderboardMe('points');
+  const pointsPeriod = getLeaderboardPeriod('points');
+  const userRankEntry = pointsLeaderboard.find((e) => e.isCurrentUser) ?? pointsMe ?? undefined;
   const userRank = userRankEntry ? userRankEntry.rank : null;
   const currentPoints = userPoints ?? 0;
 
@@ -81,34 +100,12 @@ export function GameHubScreen({ navigation }: Props) {
 
   // Current weekly period (Monday to Sunday)
   const weekPeriodStr = useMemo(() => {
-    const now = new Date();
-    const day = now.getDay();
-    const diffToMon = (day === 0 ? -6 : 1) - day;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + diffToMon);
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-
-    const formatDayMonth = (d: Date) =>
-      `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-
-    return `Kỳ xếp hạng: Tuần ${formatDayMonth(monday)} – ${formatDayMonth(sunday)}`;
-  }, []);
+    const { weekRangeStr } = formatLeaderboardPeriod(pointsPeriod);
+    return `Kỳ xếp hạng: Tuần ${weekRangeStr}`;
+  }, [pointsPeriod]);
 
   // Top leaderboard entries from real data
   const topEntries = useMemo(() => pointsLeaderboard.slice(0, 3), [pointsLeaderboard]);
-
-  // Active challenges for carousel
-  const joinedChallenges = useMemo(
-    () => challenges.filter((ch) => ch.isJoined && !ch.isCompleted),
-    [challenges]
-  );
-  const carouselChallenges = useMemo(() => {
-    if (joinedChallenges.length > 0) {
-      return joinedChallenges.slice(0, 3);
-    }
-    return challenges.filter((ch) => !ch.isCompleted).slice(0, 3);
-  }, [joinedChallenges, challenges]);
 
   // Badges: prioritize unlocked first, then locked
   const unlockedBadges = useMemo(() => badges.filter((b) => b.isUnlocked), [badges]);
@@ -166,6 +163,16 @@ export function GameHubScreen({ navigation }: Props) {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={() => {
+              void onRefresh();
+            }}
+            tintColor={c.brandPrimary}
+            colors={[c.brandPrimary]}
+          />
+        }
       >
         {/* ── Canvas Title & Sub-actions ─────────────────────────────── */}
         <View style={styles.canvasHeader}>
@@ -230,7 +237,7 @@ export function GameHubScreen({ navigation }: Props) {
               <LightningBoltIcon size={18} color={c.vipStreak} />
               {!userRank ? (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
-                  Tham gia thử thách để xuất hiện trên BXH
+                  Hoàn thành mục tiêu và nhận huy hiệu để lên hạng
                 </AppText>
               ) : userRank === 1 ? (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
@@ -242,7 +249,7 @@ export function GameHubScreen({ navigation }: Props) {
                 </AppText>
               ) : (
                 <AppText variant="bodySm" color={c.textSecondary} numberOfLines={1}>
-                  Hoàn thành thử thách để bứt phá thứ hạng
+                  Duy trì chuỗi ngày và mở khóa huy hiệu để bứt phá thứ hạng
                 </AppText>
               )}
             </View>
@@ -410,136 +417,6 @@ export function GameHubScreen({ navigation }: Props) {
           </View>
         </View>
 
-        {/* ── Section: Active Challenges Carousel ───────────────────── */}
-        <View style={styles.sectionWrap}>
-          <View style={styles.sectionHeaderRow}>
-            <View style={styles.sectionTitleWithCount}>
-              <AppText variant="headlineSm" color={c.textPrimary} style={styles.sectionTitle}>
-                {joinedChallenges.length > 0 ? 'Thử thách đang tham gia' : 'Thử thách nổi bật'}
-              </AppText>
-            </View>
-            <TouchableOpacity
-              onPress={() => navigation.navigate('Challenges')}
-              accessibilityLabel="Xem tất cả thử thách"
-            >
-              <AppText variant="labelLg" color={c.brandPrimary} style={styles.bold}>
-                Xem tất cả
-              </AppText>
-            </TouchableOpacity>
-          </View>
-
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.carouselContainer}
-          >
-            {carouselChallenges.map((ch) => {
-              const progressPct =
-                ch.targetProgress > 0
-                  ? Math.min(100, Math.round((ch.currentProgress / ch.targetProgress) * 100))
-                  : 0;
-
-              const isNearDone = progressPct >= 70 && !ch.isCompleted;
-              const tagText = ch.isCompleted
-                ? 'Đã xong'
-                : isNearDone
-                  ? 'Gần xong!'
-                  : ch.isJoined
-                    ? 'Đang làm'
-                    : 'Thử thách';
-
-              const tagBg = isNearDone ? c.brandSoftTint : c.surfaceHigh;
-              const tagColor = isNearDone ? c.brandPrimary : c.textPrimary;
-
-              const trackColor =
-                ch.category === 'water'
-                  ? c.trackerWater
-                  : ch.category === 'calorie'
-                    ? c.trackerBurn
-                    : c.brandPrimary;
-
-              const daysLeftStr =
-                ch.daysLeft !== undefined
-                  ? `Còn ${ch.daysLeft} ngày`
-                  : ch.durationDays
-                    ? `Ngày ${ch.currentDay}/${ch.durationDays}`
-                    : '';
-
-              return (
-                <TouchableOpacity
-                  key={ch.id}
-                  style={styles.challengeCard}
-                  onPress={() => navigation.navigate('ChallengeDetail', { challengeId: ch.id })}
-                  activeOpacity={0.88}
-                >
-                  <View>
-                    <View style={styles.challengeCardTop}>
-                      <View style={styles.challengeIconBox}>
-                        {ch.category === 'water' ? (
-                          <DropletsIcon size={20} color={c.trackerWater} />
-                        ) : ch.category === 'steps' ? (
-                          <FootprintsIcon size={20} color={c.brandPrimary} />
-                        ) : ch.category === 'calorie' ? (
-                          <FlameIcon size={20} color={c.trackerBurn} />
-                        ) : (
-                          <BookOpenIcon size={20} color={c.brandPrimary} />
-                        )}
-                      </View>
-                      <View style={[styles.challengeTag, { backgroundColor: tagBg }]}>
-                        <AppText variant="labelSm" color={tagColor} style={styles.bold}>
-                          {tagText}
-                        </AppText>
-                      </View>
-                    </View>
-                    <AppText variant="bodyLg" color={c.textPrimary} style={styles.challengeTitle} numberOfLines={1}>
-                      {ch.title}
-                    </AppText>
-                    <View style={styles.progressSection}>
-                      <View style={styles.progressTextRow}>
-                        <AppText variant="labelSm" color={c.textSecondary}>Tiến độ</AppText>
-                        <AppText variant="labelSm" color={c.textSecondary}>
-                          {ch.currentProgress.toLocaleString('vi-VN')}/{ch.targetProgress.toLocaleString('vi-VN')} {ch.unit} ({progressPct}%)
-                        </AppText>
-                      </View>
-                      <View style={styles.progressTrack}>
-                        <View style={[styles.progressFill, { width: `${progressPct}%`, backgroundColor: trackColor }]} />
-                      </View>
-                    </View>
-                  </View>
-
-                  <View style={styles.challengeFooter}>
-                    <AppText variant="labelSm" color={c.textDisabled}>
-                      {daysLeftStr}
-                    </AppText>
-                    <View style={styles.rewardBadge}>
-                      <AppText variant="labelSm" color={c.vipStreak} style={styles.bold}>
-                        +{ch.rewardPoints} đ
-                      </AppText>
-                    </View>
-                  </View>
-                </TouchableOpacity>
-              );
-            })}
-
-            {/* Explore Card CTA */}
-            <TouchableOpacity
-              style={styles.exploreCard}
-              onPress={() => navigation.navigate('Challenges')}
-              activeOpacity={0.85}
-            >
-              <View style={styles.exploreIconCircle}>
-                <CirclePlusIcon size={24} color={c.brandPrimary} />
-              </View>
-              <AppText variant="labelLg" color={c.brandPrimary} style={[styles.bold, { marginTop: 8 }]}>
-                Khám phá thử thách
-              </AppText>
-              <AppText variant="labelSm" color={c.vipStreak} style={styles.semiBold}>
-                Nhận thêm điểm thưởng
-              </AppText>
-            </TouchableOpacity>
-          </ScrollView>
-        </View>
-
         {/* ── Section: Recent Badges ─────────────────────────────────── */}
         <View style={styles.sectionWrap}>
           <View style={styles.sectionHeaderRow}>
@@ -563,52 +440,60 @@ export function GameHubScreen({ navigation }: Props) {
           </View>
 
           <View style={styles.badgesCard}>
-            <View style={styles.badgesGrid}>
-              {recentBadges.map((badge) => {
-                const visuals = getBadgeVisualConfig(badge);
-                const isUnlocked = badge.isUnlocked;
+            {recentBadges.length === 0 ? (
+              <View style={{ paddingVertical: 16, alignItems: 'center' }}>
+                <AppText variant="bodySm" color={c.textSecondary}>
+                  Chưa có dữ liệu huy hiệu
+                </AppText>
+              </View>
+            ) : (
+              <View style={styles.badgesGrid}>
+                {recentBadges.map((badge) => {
+                  const visuals = getBadgeVisualConfig(badge);
+                  const isUnlocked = badge.isUnlocked;
 
-                return (
-                  <TouchableOpacity
-                    key={badge.id}
-                    style={[styles.badgeCol, !isUnlocked && { opacity: 0.75 }]}
-                    onPress={() => navigation.navigate('Badges')}
-                  >
-                    <View
-                      style={[
-                        styles.badgeIconContainer,
-                        {
-                          backgroundColor: isUnlocked
-                            ? visuals.primaryColor
-                            : c.surfaceHigh,
-                        },
-                      ]}
+                  return (
+                    <TouchableOpacity
+                      key={badge.id}
+                      style={[styles.badgeCol, !isUnlocked && { opacity: 0.75 }]}
+                      onPress={() => navigation.navigate('Badges')}
                     >
-                      <BadgeIcon
-                        name={visuals.iconName}
-                        size={24}
-                        color={isUnlocked ? '#FFFFFF' : c.textDisabled}
-                      />
-                      {isUnlocked ? (
-                        <View style={styles.checkCircle}>
-                          <AppText style={styles.checkText}>✓</AppText>
-                        </View>
-                      ) : (
-                        <View style={[styles.checkCircle, { backgroundColor: c.surfaceBorder }]}>
-                          <LockClosedIcon size={8} color={c.textSecondary} />
-                        </View>
-                      )}
-                    </View>
-                    <AppText variant="labelSm" color={c.textPrimary} style={styles.badgeName} numberOfLines={1}>
-                      {badge.title}
-                    </AppText>
-                    <AppText variant="labelSm" color={isUnlocked ? c.vipStreak : c.textDisabled} style={styles.bold}>
-                      {isUnlocked ? `+${badge.points || 20} đ` : 'Chưa mở'}
-                    </AppText>
-                  </TouchableOpacity>
-                );
-              })}
-            </View>
+                      <View
+                        style={[
+                          styles.badgeIconContainer,
+                          {
+                            backgroundColor: isUnlocked
+                              ? visuals.primaryColor
+                              : c.surfaceHigh,
+                          },
+                        ]}
+                      >
+                        <BadgeIcon
+                          name={visuals.iconName}
+                          size={24}
+                          color={isUnlocked ? '#FFFFFF' : c.textDisabled}
+                        />
+                        {isUnlocked ? (
+                          <View style={styles.checkCircle}>
+                            <AppText style={styles.checkText}>✓</AppText>
+                          </View>
+                        ) : (
+                          <View style={[styles.checkCircle, { backgroundColor: c.surfaceBorder }]}>
+                            <LockClosedIcon size={8} color={c.textSecondary} />
+                          </View>
+                        )}
+                      </View>
+                      <AppText variant="labelSm" color={c.textPrimary} style={styles.badgeName} numberOfLines={1}>
+                        {badge.title}
+                      </AppText>
+                      <AppText variant="labelSm" color={isUnlocked ? c.vipStreak : c.textDisabled} style={styles.bold}>
+                        {isUnlocked ? `+${badge.points ?? 0} đ` : 'Chưa mở'}
+                      </AppText>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            )}
           </View>
         </View>
 
@@ -1037,94 +922,6 @@ function createStyles(theme: ThemeContextValue) {
       flexDirection: 'row',
       alignItems: 'center',
       marginTop: 1,
-    },
-    carouselContainer: {
-      gap: 12,
-      paddingRight: 8,
-    },
-    challengeCard: {
-      width: 236,
-      borderRadius: 18,
-      padding: 16,
-      borderWidth: 1,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceMid,
-      justifyContent: 'space-between',
-      shadowColor: c.brandPrimary,
-      shadowOffset: { width: 0, height: 3 },
-      shadowOpacity: isDark ? 0.2 : 0.05,
-      shadowRadius: 8,
-      elevation: 2,
-    },
-    challengeCardTop: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    challengeIconBox: {
-      width: 36,
-      height: 36,
-      borderRadius: 12,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.surfaceHigh,
-    },
-    challengeTag: {
-      paddingHorizontal: 8,
-      paddingVertical: 3,
-      borderRadius: 12,
-    },
-    challengeTitle: {
-      fontWeight: '700',
-      marginTop: 10,
-    },
-    progressSection: {
-      marginTop: 8,
-      gap: 4,
-    },
-    progressTextRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-    },
-    progressTrack: {
-      height: 6,
-      borderRadius: 3,
-      overflow: 'hidden',
-      backgroundColor: c.progressTrack,
-    },
-    progressFill: {
-      height: '100%',
-      borderRadius: 3,
-    },
-    challengeFooter: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      marginTop: 12,
-    },
-    rewardBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 2,
-      borderRadius: 10,
-      backgroundColor: c.vipStreakBg,
-    },
-    exploreCard: {
-      width: 200,
-      borderRadius: 18,
-      padding: 16,
-      borderWidth: 1,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceHigh,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    exploreIconCircle: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.brandSoftTint,
     },
     badgesHeaderRight: {
       flexDirection: 'row',

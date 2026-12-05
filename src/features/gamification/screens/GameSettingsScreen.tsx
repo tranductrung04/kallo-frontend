@@ -46,6 +46,17 @@ export function GameSettingsScreen({ navigation }: Props) {
 
   const hasFriendCode = Boolean(gameSettings.friendCode);
 
+  const handleToggleSetting = async (patch: Partial<typeof gameSettings>) => {
+    const res = await updateGameSettings(patch);
+    if (!res.success && res.message) {
+      showAlert({
+        variant: 'warning',
+        title: 'Không thể lưu cài đặt',
+        message: res.message,
+      });
+    }
+  };
+
   const handleCopyCode = async () => {
     if (!gameSettings.friendCode) return;
     try {
@@ -208,7 +219,9 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.discoverable}
-              onValueChange={(val) => updateGameSettings({ discoverable: val })}
+              onValueChange={(val) => {
+                void handleToggleSetting({ discoverable: val });
+              }}
               accessibilityLabel="Cho phép tìm kiếm qua tên"
             />
           </View>
@@ -227,7 +240,9 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.shareStreak}
-              onValueChange={(val) => updateGameSettings({ shareStreak: val })}
+              onValueChange={(val) => {
+                void handleToggleSetting({ shareStreak: val });
+              }}
               accessibilityLabel="Chia sẻ chuỗi Streak"
             />
           </View>
@@ -238,7 +253,7 @@ export function GameSettingsScreen({ navigation }: Props) {
           <View style={styles.settingItem}>
             <View style={styles.settingTextCol}>
               <AppText variant="bodyMd" color={c.textPrimary} style={styles.boldText}>
-                Chia sẻ điểm Thử thách
+                Chia sẻ điểm tích lũy
               </AppText>
               <AppText variant="caption" color={c.textSecondary}>
                 Hiển thị điểm tích lũy tuần trên bảng xếp hạng
@@ -246,8 +261,10 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.sharePoints}
-              onValueChange={(val) => updateGameSettings({ sharePoints: val })}
-              accessibilityLabel="Chia sẻ điểm Thử thách"
+              onValueChange={(val) => {
+                void handleToggleSetting({ sharePoints: val });
+              }}
+              accessibilityLabel="Chia sẻ điểm tích lũy"
             />
           </View>
 
@@ -265,7 +282,9 @@ export function GameSettingsScreen({ navigation }: Props) {
             </View>
             <AppSwitch
               value={gameSettings.shareSteps}
-              onValueChange={(val) => updateGameSettings({ shareSteps: val })}
+              onValueChange={(val) => {
+                void handleToggleSetting({ shareSteps: val });
+              }}
               accessibilityLabel="Chia sẻ số bước chân tuần"
             />
           </View>

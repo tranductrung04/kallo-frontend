@@ -26,8 +26,63 @@ export function getStreak(): Promise<StreakResponse> {
   return api.get<ApiEnvelope<StreakResponse>>('/streak').then(unwrap);
 }
 
+export type UpdateGameSettingsPayload = {
+  discoverable: boolean;
+  shareStreak: boolean;
+  sharePoints: boolean;
+  shareSteps: boolean;
+};
+
 export function getGameSettings(): Promise<GameSettings> {
   return api.get<ApiEnvelope<GameSettings>>('/users/me/game-settings').then(unwrap);
+}
+
+export function updateGameSettingsApi(payload: UpdateGameSettingsPayload): Promise<GameSettings> {
+  return api.put<ApiEnvelope<GameSettings>>('/users/me/game-settings', payload).then(unwrap);
+}
+
+export type BadgeApiResponse = {
+  id: string;
+  name: string;
+  description: string;
+  iconKey: string | null;
+  points: number;
+  earned: boolean;
+  earnedAt: string | null;
+};
+
+export function getBadgesApi(): Promise<BadgeApiResponse[]> {
+  return api.get<ApiEnvelope<BadgeApiResponse[]>>('/badges').then(unwrap);
+}
+
+export type BackendLeaderboardMetric = 'POINTS' | 'STREAK' | 'STEPS';
+
+export type LeaderboardEntryApiResponse = {
+  userId: string;
+  displayName: string;
+  avatarUrl: string | null;
+  rank: number;
+  value: number;
+};
+
+export type LeaderboardApiResponse = {
+  metric: BackendLeaderboardMetric;
+  period: {
+    from: string;
+    to: string;
+  };
+  me: LeaderboardEntryApiResponse;
+  entries: LeaderboardEntryApiResponse[];
+};
+
+export function getFriendsLeaderboardApi(
+  metric: BackendLeaderboardMetric
+): Promise<LeaderboardApiResponse> {
+  return api
+    .get<ApiEnvelope<LeaderboardApiResponse>>('/leaderboard/friends', {
+      params: { metric },
+    })
+    .then(unwrap);
 }
 
 export type FriendRequestPayload = { userId: string } | { friendCode: string };
@@ -93,7 +148,6 @@ export type FriendApiItem = {
   avatarUrl?: string | null;
   streak?: number;
   currentStreak?: number;
-  challengeScore?: number;
   points?: number;
   weeklySteps?: number;
   isSharing?: boolean;
@@ -128,6 +182,22 @@ export function unfriendApi(friendUserId: string): Promise<void> {
     .then(() => undefined);
 }
 
+const GAMIFICATION_ERROR_MESSAGES: Record<string, string> = {
+  CANNOT_FRIEND_SELF: 'Bạn không thể tự kết bạn với chính mình.',
+  ALREADY_FRIENDS: 'Hai bạn đã là bạn bè rồi.',
+  FRIEND_REQUEST_PENDING: 'Lời mời kết bạn đang chờ phản hồi.',
+  FRIEND_REQUEST_COOLDOWN: 'Vui lòng chờ trước khi gửi lại lời mời kết bạn cho người này.',
+  FRIEND_LIMIT_REACHED: 'Đã đạt giới hạn số lượng bạn bè hoặc lời mời đang chờ.',
+  EMAIL_NOT_VERIFIED: 'Vui lòng xác thực email để sử dụng tính năng này.',
+  TOO_MANY_REQUESTS: 'Bạn thao tác quá nhanh, vui lòng thử lại sau ít phút.',
+};
+
+export function isLeaderboardMetricDisabledError(error: unknown): boolean {
+  if (!axios.isAxiosError(error) || error.response?.status !== 400) return false;
+  const data = error.response.data as ApiEnvelope<unknown> | undefined;
+  return data?.error?.code === 'INVALID_PARAMETER';
+}
+
 function formatGamificationApiError(error: unknown, resourceLabel: string): string {
   if (!axios.isAxiosError(error)) {
     return error instanceof Error ? error.message : `Có lỗi xảy ra khi lấy dữ liệu ${resourceLabel}.`;
@@ -137,6 +207,10 @@ function formatGamificationApiError(error: unknown, resourceLabel: string): stri
   }
   const status = error.response.status;
   const data = error.response.data as ApiEnvelope<unknown> | undefined;
+  const errorCode = data?.error?.code;
+  if (errorCode && GAMIFICATION_ERROR_MESSAGES[errorCode]) {
+    return GAMIFICATION_ERROR_MESSAGES[errorCode];
+  }
   const serverMsg = data?.error?.message ?? data?.message;
   if (serverMsg) return serverMsg;
 
@@ -147,6 +221,8 @@ function formatGamificationApiError(error: unknown, resourceLabel: string): stri
       return `Bạn không có quyền truy cập thông tin ${resourceLabel}.`;
     case 404:
       return `Không tìm thấy dữ liệu ${resourceLabel}.`;
+    case 429:
+      return GAMIFICATION_ERROR_MESSAGES.TOO_MANY_REQUESTS;
     case 500:
     case 502:
     case 503:
@@ -166,4 +242,12 @@ export function getGameSettingsApiErrorMessage(error: unknown): string {
 
 export function getFriendApiErrorMessage(error: unknown, actionLabel = 'kết bạn'): string {
   return formatGamificationApiError(error, actionLabel);
+}
+
+export function getBadgesApiErrorMessage(error: unknown): string {
+  return formatGamificationApiError(error, 'huy hiệu');
+}
+
+export function getLeaderboardApiErrorMessage(error: unknown): string {
+  return formatGamificationApiError(error, 'bảng xếp hạng');
 }

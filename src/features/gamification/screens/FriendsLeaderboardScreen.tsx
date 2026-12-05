@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Image,
   RefreshControl,
@@ -32,6 +32,7 @@ import { useTheme, type ThemeContextValue } from '@/theme';
 import { todayKey } from '@/features/nutrition/utils';
 import type { LeaderboardMetric } from '../types';
 import { useGamification } from '../GamificationProvider';
+import { formatLeaderboardPeriod } from '../utils';
 
 type Props = NativeStackScreenProps<RootStackParamList, 'FriendsLeaderboard'>;
 
@@ -42,63 +43,56 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
   const styles = useMemo(() => createStyles(theme), [theme]);
   const insets = useSafeAreaInsets();
   const {
-    incomingRequests,
     refreshFriends,
     refreshFriendRequests,
+    refreshLeaderboard,
+    isLeaderboardLoading,
+    leaderboardError,
     userPoints,
     streak,
     getLeaderboard,
+    getLeaderboardMe,
+    getLeaderboardPeriod,
+    isLeaderboardMetricDisabled,
   } = useGamification();
 
-  const [metric, setMetric] = useState<LeaderboardMetric>('challenge');
-  const [isLoading, setIsLoading] = useState(true);
+  const [metric, setMetric] = useState<LeaderboardMetric>('points');
   const [refreshing, setRefreshing] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
+      void refreshLeaderboard(metric);
       void refreshFriends();
       void refreshFriendRequests();
-    }, [refreshFriends, refreshFriendRequests])
+    }, [metric, refreshLeaderboard, refreshFriends, refreshFriendRequests])
   );
-
-  // Initial loading state
-  useEffect(() => {
-    const timer = setTimeout(() => {
-      setIsLoading(false);
-    }, 300);
-    return () => clearTimeout(timer);
-  }, []);
 
   const onRefresh = async () => {
     setRefreshing(true);
     try {
-      await Promise.all([refreshFriends(true), refreshFriendRequests(true)]);
+      await Promise.all([
+        refreshLeaderboard(metric, true),
+        refreshFriends(true),
+        refreshFriendRequests(true),
+      ]);
     } finally {
       setRefreshing(false);
     }
   };
 
   const leaderboard = getLeaderboard(metric);
+  const meFromBoard = getLeaderboardMe(metric);
+  const periodFromBoard = getLeaderboardPeriod(metric);
+  const isMetricDisabled = isLeaderboardMetricDisabled(metric);
+  const isLoading = isLeaderboardLoading && leaderboard.length === 0 && !isMetricDisabled;
   const hasFriendsOnBoard = leaderboard.some((e) => !e.isCurrentUser);
   const isEmpty = !hasFriendsOnBoard;
 
-  // Current week range (Monday to Sunday) & remaining days
-  const { weekRangeStr, daysLeftInWeek } = useMemo(() => {
-    const now = new Date();
-    const day = now.getDay();
-    const diffToMon = (day === 0 ? -6 : 1) - day;
-    const monday = new Date(now);
-    monday.setDate(now.getDate() + diffToMon);
-    const sunday = new Date(monday);
-    sunday.setDate(monday.getDate() + 6);
-    const fmt = (d: Date) =>
-      `${String(d.getDate()).padStart(2, '0')}/${String(d.getMonth() + 1).padStart(2, '0')}`;
-    const remaining = day === 0 ? 0 : 7 - day;
-    return {
-      weekRangeStr: `${fmt(monday)} – ${fmt(sunday)}`,
-      daysLeftInWeek: remaining,
-    };
-  }, []);
+  // Current weekly period (Monday to Sunday) & remaining days
+  const { weekRangeStr, daysLeftInWeek } = useMemo(
+    () => formatLeaderboardPeriod(periodFromBoard),
+    [periodFromBoard]
+  );
 
   // Podium top 3
   const rank1 = leaderboard.find((e) => e.rank === 1);
@@ -109,7 +103,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
   const restList = leaderboard.filter((e) => e.rank > 3);
 
   // Current user entry
-  const currentUserInBoard = leaderboard.find((e) => e.isCurrentUser);
+  const currentUserInBoard = leaderboard.find((e) => e.isCurrentUser) ?? meFromBoard ?? undefined;
   const fallbackScore =
     metric === 'streak'
       ? streak.currentStreak
@@ -249,18 +243,18 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
           <TouchableOpacity
             style={[
               styles.tabSegmentBtn,
-              metric === 'challenge' && styles.tabSegmentActive,
+              metric === 'points' && styles.tabSegmentActive,
             ]}
-            onPress={() => setMetric('challenge')}
+            onPress={() => setMetric('points')}
             activeOpacity={0.85}
           >
             <TrophyIcon
               size={16}
-              color={metric === 'challenge' ? c.brandPrimary : c.textSecondary}
+              color={metric === 'points' ? c.brandPrimary : c.textSecondary}
             />
             <AppText
               variant="labelMd"
-              color={metric === 'challenge' ? c.brandPrimary : c.textSecondary}
+              color={metric === 'points' ? c.brandPrimary : c.textSecondary}
               style={styles.bold}
             >
               Điểm
@@ -311,7 +305,7 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
         </View>
 
         {/* ── Banner: Timing or Streak / Steps Spotlight ─────────────────────── */}
-        {metric === 'challenge' ? (
+        {metric === 'points' ? (
           <View style={styles.cycleBanner}>
             <View style={styles.cycleBannerLeft}>
               <CalendarIcon size={16} color={c.brandPrimary} />
@@ -364,8 +358,58 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
           </View>
         )}
 
-        {/* ── Empty State Check ─────────────────────────────────────── */}
-        {isEmpty ? (
+        {/* ── Disabled Metric / Error / Empty / Board Check ────────────── */}
+        {isMetricDisabled ? (
+          <View style={styles.emptyContainer}>
+            <View style={styles.emptyCard}>
+              <View style={[styles.emptyHubCircle, { marginBottom: 12 }]}>
+                <FootprintsIcon size={24} color={c.brandPrimary} />
+              </View>
+              <AppText variant="headlineSm" color={c.textPrimary} style={styles.emptyTitle}>
+                Bảng xếp hạng bước chân hiện chưa được bật
+              </AppText>
+              <AppText variant="bodySm" color={c.textSecondary} style={styles.emptySubtext}>
+                Hệ thống sẽ mở lại bảng xếp hạng bước chân khi tính năng đồng bộ bước chân giữa bạn bè được kích hoạt.
+              </AppText>
+              <TouchableOpacity
+                style={styles.emptyCtaButton}
+                onPress={() => setMetric('points')}
+                activeOpacity={0.88}
+              >
+                <TrophyIcon size={18} color={c.onBrand} />
+                <AppText variant="labelLg" color={c.onBrand} style={styles.bold}>
+                  Xem bảng xếp hạng điểm
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : leaderboardError && leaderboard.length === 0 ? (
+          <View style={styles.emptyContainer}>
+            <View style={styles.emptyCard}>
+              <View style={[styles.emptyHubCircle, { marginBottom: 12 }]}>
+                <RotateCcwIcon size={22} color={c.brandPrimary} />
+              </View>
+              <AppText variant="headlineSm" color={c.textPrimary} style={styles.emptyTitle}>
+                Không thể tải bảng xếp hạng
+              </AppText>
+              <AppText variant="bodySm" color={c.textSecondary} style={styles.emptySubtext}>
+                {leaderboardError}
+              </AppText>
+              <TouchableOpacity
+                style={styles.emptyCtaButton}
+                onPress={() => {
+                  void refreshLeaderboard(metric, true);
+                }}
+                activeOpacity={0.88}
+              >
+                <RotateCcwIcon size={18} color={c.onBrand} />
+                <AppText variant="labelLg" color={c.onBrand} style={styles.bold}>
+                  Thử lại
+                </AppText>
+              </TouchableOpacity>
+            </View>
+          </View>
+        ) : isEmpty ? (
           <View style={styles.emptyContainer}>
             <View style={styles.emptyCard}>
               <View style={styles.emptyIllustrationBox}>
@@ -592,7 +636,8 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
             </View>
 
             {/* ── Ranked List (Rank 4+) ───────────────────────────────── */}
-            <View style={styles.rankedListCard}>
+            {restList.length > 0 && (
+              <View style={styles.rankedListCard}>
               {restList.map((entry, index) => {
                 const isHighlightJump = entry.rankChange && entry.rankChange.includes('+2');
                 return (
@@ -676,7 +721,8 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
                   </View>
                 );
               })}
-            </View>
+              </View>
+            )}
           </>
         )}
       </ScrollView>
@@ -730,14 +776,14 @@ export function FriendsLeaderboardScreen({ navigation }: Props) {
               <View style={styles.scoreCol}>
                 <AppText
                   variant="labelLg"
-                  color={metric === 'challenge' ? c.vipStreak : c.brandPrimary}
+                  color={metric === 'points' ? c.vipStreak : c.brandPrimary}
                   style={[styles.bold, { fontWeight: '700' }]}
                 >
                   {userEntry.score.toLocaleString('vi-VN')}
                 </AppText>
                 <AppText
                   variant="labelSm"
-                  color={metric === 'challenge' ? c.vipStreak : c.textSecondary}
+                  color={metric === 'points' ? c.vipStreak : c.textSecondary}
                   style={{ fontSize: 10, fontWeight: '700' }}
                 >
                   {metric === 'streak' ? 'ngày' : metric === 'steps' ? 'bước' : 'đ'}
