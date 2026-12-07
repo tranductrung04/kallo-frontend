@@ -234,7 +234,7 @@ export function AccountProfileScreen({ navigation }: Props) {
 
   // Form states for Edit Physical Profile
   const [editGender, setEditGender] = useState<"male" | "female">("male");
-  const [editDob, setEditDob] = useState("");
+  const [editBirthYear, setEditBirthYear] = useState("");
   const [editHeight, setEditHeight] = useState("");
   const [editWeight, setEditWeight] = useState("");
   const [editGoal, setEditGoal] = useState<"lose" | "maintain" | "gain">(
@@ -281,8 +281,9 @@ export function AccountProfileScreen({ navigation }: Props) {
       profileData?.gender === "FEMALE" ? "female" : "male";
     const dobVal = profileData?.dob || profileData?.birthDate || "";
     const gType = fromBackendGoalType(profileData?.goalType);
+    const birthYearVal = dobVal ? dobVal.slice(0, 4) : "";
     setEditGender(g);
-    setEditDob(dobVal);
+    setEditBirthYear(birthYearVal);
     setEditHeight(
       profileData?.heightCm != null ? String(profileData.heightCm) : "",
     );
@@ -708,18 +709,28 @@ export function AccountProfileScreen({ navigation }: Props) {
     const w = parseFloat(editWeight);
     const targetW = parseFloat(editTargetWeight);
     const rate = parseFloat(editWeeklyRate);
-    const dobTrimmed = editDob.trim();
-    const computedAge = computeAgeFromDob(dobTrimmed);
+    const yearNum = Number(editBirthYear.trim());
+    const currentYear = new Date().getFullYear();
+    const computedAge = currentYear - yearNum;
 
-    if (computedAge === null || computedAge < 13 || computedAge > 120) {
+    if (
+      !/^\d{4}$/.test(editBirthYear.trim()) ||
+      computedAge < 13 ||
+      computedAge > 120
+    ) {
       showAlert({
         variant: "danger",
-        title: "Ngày sinh không hợp lệ",
-        message:
-          "Vui lòng nhập ngày sinh theo định dạng YYYY-MM-DD (tuổi từ 13 đến 120).",
+        title: "Năm sinh không hợp lệ",
+        message: "Vui lòng nhập năm sinh 4 chữ số (tuổi từ 13 đến 120).",
       });
       return;
     }
+
+    const existingDob = profileData?.dob || profileData?.birthDate || "";
+    const existingSuffix = /^\d{4}-\d{2}-\d{2}$/.test(existingDob)
+      ? existingDob.slice(4)
+      : "-01-01";
+    const dobFormatted = `${editBirthYear.trim()}${existingSuffix}`;
 
     if (isNaN(h) || h < 50 || h > 250) {
       showAlert({
@@ -805,8 +816,8 @@ export function AccountProfileScreen({ navigation }: Props) {
 
       const payload: HealthProfileRequestPayload = {
         gender: toBackendGender(editGender),
-        dob: dobTrimmed,
-        birthDate: dobTrimmed,
+        dob: dobFormatted,
+        birthDate: dobFormatted,
         heightCm: h,
         weightKg: w,
         activityLevel: toBackendActivityLevel(editActivity),
@@ -1148,16 +1159,9 @@ export function AccountProfileScreen({ navigation }: Props) {
 
         {/* ── Hành trình của bạn (Your Journey Card) ───────────────────── */}
         <View style={styles.sectionContainer}>
-          <TouchableOpacity
-            style={styles.sectionHeaderClickable}
-            activeOpacity={0.8}
-            onPress={() => navigation.navigate("Report")}
-          >
-            <AppText variant="headlineSm">Hành trình của bạn</AppText>
-            <AppText variant="headlineSm" color={theme.colors.textSecondary}>
-              ›
-            </AppText>
-          </TouchableOpacity>
+          <AppText variant="headlineSm" style={styles.sectionHeaderTitle}>
+            Hành trình của bạn
+          </AppText>
 
           <AppCard style={styles.journeyCard}>
             <View style={styles.targetIconWrapper}>
@@ -1427,14 +1431,6 @@ export function AccountProfileScreen({ navigation }: Props) {
                 />
               </View>
             ) : null}
-
-            {/* Bottom Button inside Macro Card */}
-            <AppButton
-              label="Tuỳ chỉnh mục tiêu"
-              variant="outline"
-              onPress={openEditPhysicalModal}
-              style={styles.customizeGoalBtn}
-            />
           </AppCard>
         </View>
 
@@ -2329,15 +2325,17 @@ export function AccountProfileScreen({ navigation }: Props) {
                 </TouchableOpacity>
               </View>
 
-              {/* Ngày sinh */}
+              {/* Năm sinh */}
               <View style={{ marginBottom: 14 }}>
                 <AppText variant="labelLg" style={{ marginBottom: 6 }}>
-                  Ngày sinh (YYYY-MM-DD)
+                  Năm sinh
                 </AppText>
                 <AppInput
-                  value={editDob}
-                  onChangeText={setEditDob}
-                  placeholder="2000-01-01"
+                  value={editBirthYear}
+                  onChangeText={setEditBirthYear}
+                  keyboardType="numeric"
+                  maxLength={4}
+                  placeholder="1995"
                 />
               </View>
 
@@ -2429,7 +2427,9 @@ export function AccountProfileScreen({ navigation }: Props) {
                   ["gain", "Tăng cân"],
                 ].map(([g, label]) => {
                   const isSel = editGoal === g;
-                  const parsedEditAge = computeAgeFromDob(editDob) ?? age;
+                  const parsedEditAge = /^\d{4}$/.test(editBirthYear.trim())
+                    ? new Date().getFullYear() - Number(editBirthYear.trim())
+                    : age;
                   const isDis =
                     parsedEditAge !== null &&
                     parsedEditAge < 18 &&
@@ -2575,11 +2575,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                       padding: 12,
                       borderRadius: 12,
                       marginBottom: 8,
-                      backgroundColor: isSelected
-                        ? isDark
-                          ? "#2D1B4E"
-                          : "#F3E8FF"
-                        : theme.colors.surface,
+                      backgroundColor: "transparent",
                       borderWidth: 1,
                       borderColor: isSelected
                         ? theme.colors.brandPrimary
@@ -2700,11 +2696,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                       padding: 12,
                       borderRadius: 12,
                       marginBottom: 8,
-                      backgroundColor: isSelected
-                        ? isDark
-                          ? "#2D1B4E"
-                          : "#F3E8FF"
-                        : theme.colors.surface,
+                      backgroundColor: "transparent",
                       borderWidth: 1,
                       borderColor: isSelected
                         ? theme.colors.brandPrimary
@@ -2726,15 +2718,6 @@ export function AccountProfileScreen({ navigation }: Props) {
                       >
                         {a.name}
                       </AppText>
-                      {a.code ? (
-                        <AppText
-                          variant="caption"
-                          color={theme.colors.textSecondary}
-                          style={{ marginTop: 2 }}
-                        >
-                          {a.code}
-                        </AppText>
-                      ) : null}
                     </View>
                     <View
                       style={{
@@ -3101,9 +3084,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-  },
-  customizeGoalBtn: {
-    minHeight: 44,
   },
 
   // ── Xem báo cáo thống kê ────────────────────────────────────────────
