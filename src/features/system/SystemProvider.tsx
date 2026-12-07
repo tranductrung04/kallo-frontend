@@ -12,10 +12,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { AuthContext } from '@/features/auth/AuthProvider';
 import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import {
+  getCachedPushDiagnostic,
   getPushPermissionStatus,
   subscribePushTokenRefresh,
   subscribeToForegroundNotifications,
   syncAndroidDeviceToken,
+  type PushDiagnosticState,
   type PushPermissionState,
 } from '@/services/notifications';
 import { parseRealtimeMessage, RealtimeContext } from '@/services/realtime';
@@ -137,6 +139,7 @@ export type SystemContextValue = {
   isSettingsLoading: boolean;
   isSettingsSaving: boolean;
   pushPermissionStatus: PushPermissionState;
+  pushDiagnostic: PushDiagnosticState;
   refreshNotifications: (options?: {
     silent?: boolean;
     unreadOnly?: boolean;
@@ -155,6 +158,7 @@ export type SystemContextValue = {
     status: PushPermissionState;
     registered: boolean;
   }>;
+  resyncDevicePushToken: () => Promise<PushDiagnosticState>;
   sendTestPush: () => Promise<ActionResult>;
 };
 
@@ -257,6 +261,13 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
   const [pushPermissionStatus, setPushPermissionStatus] = useState<PushPermissionState>(
     Platform.OS === 'android' ? 'undetermined' : 'unavailable'
   );
+  const [pushDiagnostic, setPushDiagnostic] = useState<PushDiagnosticState>({
+    permissionStatus: Platform.OS === 'android' ? 'undetermined' : 'unavailable',
+    tokenPreview: null,
+    deviceId: null,
+    registered: false,
+    lastError: null,
+  });
 
   const notificationsRef = useRef<AppNotification[]>(notifications);
   notificationsRef.current = notifications;
@@ -462,14 +473,23 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
       if (prevState !== 'active' && nextState === 'active') {
         void refreshUnreadCount();
         void refreshNotifications({ silent: true });
-        void getPushPermissionStatus().then(setPushPermissionStatus);
+        if (activeUserId) {
+          void syncAndroidDeviceToken(activeUserId, settingsRef.current.language, {
+            requestIfUndetermined: false,
+          }).then((diag) => {
+            setPushPermissionStatus(diag.permissionStatus);
+            setPushDiagnostic(diag);
+          });
+        } else {
+          void getPushPermissionStatus().then(setPushPermissionStatus);
+        }
       }
       prevState = nextState;
     });
     return () => {
       sub.remove();
     };
-  }, [isBackendSignedIn, refreshNotifications, refreshNotificationSettings, refreshUnreadCount]);
+  }, [isBackendSignedIn, activeUserId, refreshNotifications, refreshNotificationSettings, refreshUnreadCount]);
 
   // Subscribe STOMP /user/queue/notifications + reconnect resync
   useEffect(() => {
@@ -518,8 +538,11 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
   // Sync Android FCM device token & permission status when signed in
   useEffect(() => {
     let active = true;
-    void getPushPermissionStatus().then((status) => {
-      if (active) setPushPermissionStatus(status);
+    void getCachedPushDiagnostic(activeUserId).then((diag) => {
+      if (active) {
+        setPushPermissionStatus(diag.permissionStatus);
+        setPushDiagnostic(diag);
+      }
     });
 
     if (!isBackendSignedIn || !activeUserId) {
@@ -528,15 +551,24 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
       };
     }
 
-    void syncAndroidDeviceToken(activeUserId, notificationSettings.language).then(
-      ({ status }) => {
-        if (active) setPushPermissionStatus(status);
+    void syncAndroidDeviceToken(activeUserId, notificationSettings.language, {
+      requestIfUndetermined: true,
+    }).then((diag) => {
+      if (active) {
+        setPushPermissionStatus(diag.permissionStatus);
+        setPushDiagnostic(diag);
       }
-    );
+    });
 
     const unsubTokenRefresh = subscribePushTokenRefresh(
       activeUserId,
-      notificationSettings.language
+      notificationSettings.language,
+      (diag) => {
+        if (active) {
+          setPushPermissionStatus(diag.permissionStatus);
+          setPushDiagnostic(diag);
+        }
+      }
     );
 
     return () => {
@@ -669,20 +701,34 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
     [isBackendSignedIn]
   );
 
-  const requestPushPermissionAndRegister = useCallback(async () => {
+  const resyncDevicePushToken = useCallback(async (): Promise<PushDiagnosticState> => {
     if (!activeUserId) {
       const status = await getPushPermissionStatus();
+      const emptyDiag: PushDiagnosticState = {
+        permissionStatus: status,
+        tokenPreview: null,
+        deviceId: null,
+        registered: false,
+        lastError: 'Chưa đăng nhập tài khoản.',
+      };
       setPushPermissionStatus(status);
-      return { status, registered: false };
+      setPushDiagnostic(emptyDiag);
+      return emptyDiag;
     }
-    const result = await syncAndroidDeviceToken(
+    const diag = await syncAndroidDeviceToken(
       activeUserId,
       settingsRef.current.language,
-      { requestPermission: true }
+      { requestPermission: true, forceRegister: true }
     );
-    setPushPermissionStatus(result.status);
-    return result;
+    setPushPermissionStatus(diag.permissionStatus);
+    setPushDiagnostic(diag);
+    return diag;
   }, [activeUserId]);
+
+  const requestPushPermissionAndRegister = useCallback(async () => {
+    const diag = await resyncDevicePushToken();
+    return { status: diag.permissionStatus, registered: diag.registered };
+  }, [resyncDevicePushToken]);
 
   const sendTestPush = useCallback(async (): Promise<ActionResult> => {
     if (!isBackendSignedIn) {
@@ -717,6 +763,7 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
       isSettingsLoading,
       isSettingsSaving,
       pushPermissionStatus,
+      pushDiagnostic,
       refreshNotifications,
       loadMoreNotifications,
       refreshUnreadCount,
@@ -727,6 +774,7 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
       refreshNotificationSettings,
       updateNotificationSettings,
       requestPushPermissionAndRegister,
+      resyncDevicePushToken,
       sendTestPush,
     }),
     [
@@ -743,6 +791,7 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
       isSettingsLoading,
       isSettingsSaving,
       pushPermissionStatus,
+      pushDiagnostic,
       refreshNotifications,
       loadMoreNotifications,
       refreshUnreadCount,
@@ -753,6 +802,7 @@ export function SystemProvider({ children }: React.PropsWithChildren) {
       refreshNotificationSettings,
       updateNotificationSettings,
       requestPushPermissionAndRegister,
+      resyncDevicePushToken,
       sendTestPush,
     ]
   );

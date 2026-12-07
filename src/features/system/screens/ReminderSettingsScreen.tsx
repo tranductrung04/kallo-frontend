@@ -23,7 +23,6 @@ import {
   TriangleAlertIcon,
   UsersIcon,
 } from '@/components/icons';
-import { IS_DEMO_MODE } from '@/features/auth/localAccount';
 import type { RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { TimePickerModal } from '../components/TimePickerModal';
@@ -66,11 +65,9 @@ export function ReminderSettingsScreen({}: Props) {
     refreshNotificationSettings,
     updateNotificationSettings,
     requestPushPermissionAndRegister,
-    sendTestPush,
   } = useSystem();
 
   const [activePicker, setActivePicker] = useState<PickerField | null>(null);
-  const [testingPush, setTestingPush] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -94,20 +91,6 @@ export function ReminderSettingsScreen({}: Props) {
         'Quyền thông báo đang bị từ chối. Vui lòng bật trong Cài đặt hệ thống.',
         { title: 'Chưa cấp quyền' }
       );
-    }
-  };
-
-  const handleTestPush = async () => {
-    setTestingPush(true);
-    try {
-      const res = await sendTestPush();
-      if (res.success) {
-        toast.success('Đã gửi yêu cầu thông báo thử nghiệm.');
-      } else if (res.message) {
-        toast.error(res.message, { title: 'Gửi thử thất bại' });
-      }
-    } finally {
-      setTestingPush(false);
     }
   };
 
@@ -140,7 +123,6 @@ export function ReminderSettingsScreen({}: Props) {
       >
         {/* ── Header Intro ───────────────────────────────────────────── */}
         <View style={styles.header}>
-          <AppText variant="headlineMd">Cài đặt Nhắc nhở & Thông báo</AppText>
           <AppText variant="bodySm" color={c.textSecondary}>
             Thiết lập lịch nhắc thông minh, cảnh báo dinh dưỡng và quyền riêng tư thông báo
           </AppText>
@@ -502,22 +484,6 @@ export function ReminderSettingsScreen({}: Props) {
             })}
           </View>
         </AppCard>
-
-        {/* ── Dev Push Test Action ────────────────────────────────────── */}
-        {__DEV__ && !IS_DEMO_MODE && (
-          <AppCard style={styles.card}>
-            <AppText variant="headlineSm">Kiểm thử Push (Dev)</AppText>
-            <AppText variant="caption" color={c.textSecondary}>
-              Gửi thử 1 thông báo đẩy FCM tới thiết bị đã đăng ký của tài khoản hiện tại.
-            </AppText>
-            <AppButton
-              label="Gửi thông báo thử nghiệm"
-              variant="secondary"
-              loading={testingPush}
-              onPress={() => void handleTestPush()}
-            />
-          </AppCard>
-        )}
       </ScrollView>
 
       <TimePickerModal
