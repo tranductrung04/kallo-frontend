@@ -111,6 +111,7 @@ const DOMAIN_ERROR_MESSAGES: Record<string, string> = {
   MEAL_LOG_ALREADY_EXISTS: 'Bữa ăn trong ngày đích đã có dữ liệu nhật ký.',
   INSUFFICIENT_FOOD_DATA: 'Không đủ món ăn thỏa mãn đồng thời ràng buộc dị ứng, bệnh nền, calo và ngân sách.',
   NO_SUITABLE_SWAP_FOOD: 'Không tìm thấy món thay thế phù hợp với ràng buộc hiện tại.',
+  NOTIFICATION_NOT_FOUND: 'Thông báo không tồn tại hoặc đã bị xóa.',
 };
 
 export function getApiErrorMessage(

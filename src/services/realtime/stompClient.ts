@@ -19,7 +19,7 @@ export type StompClientOptions = {
   forceBinaryFrames?: boolean;
   appendMissingNullOnIncoming?: boolean;
   getToken: (forceRefresh: boolean) => Promise<string | null>;
-  subscriptions: StompSubscription[];
+  subscriptions?: StompSubscription[];
   onStatusChange?: (status: RealtimeConnectionStatus) => void;
   onConnected?: (isReconnect: boolean) => void;
   onError?: (message: string) => void;
@@ -77,12 +77,81 @@ export class StompRealtimeClient {
   private incomingWatchdogTimer: ReturnType<typeof setInterval> | null = null;
   private lastReceivedAt = 0;
   private buffer = '';
-  private subscriptionsById = new Map<string, StompSubscription>();
-  private subscriptionsByDest = new Map<string, StompSubscription>();
+  private nextSubSeq = 0;
+  private dynamicSubscriptions = new Map<
+    string,
+    { subId: string; handlers: Set<(frame: StompFrame) => void> }
+  >();
+  private destinationBySubId = new Map<string, string>();
   private stompConnected = false;
 
   constructor(options: StompClientOptions) {
     this.options = options;
+    for (const sub of options.subscriptions ?? []) {
+      this.registerSubscription(sub.destination, sub.onMessage);
+    }
+  }
+
+  public addSubscription(
+    destination: string,
+    onMessage: (frame: StompFrame) => void
+  ): () => void {
+    const isNewDest = !this.dynamicSubscriptions.has(destination);
+    const entry = this.registerSubscription(destination, onMessage);
+
+    if (isNewDest && this.stompConnected && this.socket && this.socket.readyState === 1) {
+      this.sendSubscribeFrame(this.socket, entry.subId, destination);
+    }
+
+    return () => {
+      const current = this.dynamicSubscriptions.get(destination);
+      if (!current) return;
+      current.handlers.delete(onMessage);
+      if (current.handlers.size === 0) {
+        this.dynamicSubscriptions.delete(destination);
+        this.destinationBySubId.delete(current.subId);
+        if (this.stompConnected && this.socket && this.socket.readyState === 1) {
+          try {
+            this.sendRaw(
+              this.socket,
+              serializeStompFrame('UNSUBSCRIBE', { id: current.subId })
+            );
+          } catch {
+            // Ignore unsubscribe send errors
+          }
+        }
+      }
+    };
+  }
+
+  private registerSubscription(
+    destination: string,
+    onMessage: (frame: StompFrame) => void
+  ): { subId: string; handlers: Set<(frame: StompFrame) => void> } {
+    let entry = this.dynamicSubscriptions.get(destination);
+    if (!entry) {
+      const subId = `sub-${this.nextSubSeq++}`;
+      entry = { subId, handlers: new Set() };
+      this.dynamicSubscriptions.set(destination, entry);
+      this.destinationBySubId.set(subId, destination);
+    }
+    entry.handlers.add(onMessage);
+    return entry;
+  }
+
+  private sendSubscribeFrame(ws: WebSocket, subId: string, destination: string): void {
+    try {
+      this.sendRaw(
+        ws,
+        serializeStompFrame('SUBSCRIBE', {
+          id: subId,
+          destination,
+          ack: 'auto',
+        })
+      );
+    } catch {
+      // ignore subscribe send failure; close handler will reconnect
+    }
   }
 
   public start(): void {
@@ -328,24 +397,10 @@ export class StompRealtimeClient {
       );
       this.startHeartbeats(ws, serverOutgoingMs, serverIncomingMs);
 
-      this.subscriptionsById.clear();
-      this.subscriptionsByDest.clear();
-      this.options.subscriptions.forEach((sub, idx) => {
-        const subId = `sub-${idx}`;
-        this.subscriptionsById.set(subId, sub);
-        this.subscriptionsByDest.set(sub.destination, sub);
-        try {
-          this.sendRaw(
-            ws,
-            serializeStompFrame('SUBSCRIBE', {
-              id: subId,
-              destination: sub.destination,
-              ack: 'auto',
-            })
-          );
-        } catch {
-          // ignore subscribe send failure; close handler will reconnect
-        }
+      this.destinationBySubId.clear();
+      this.dynamicSubscriptions.forEach((entry, destination) => {
+        this.destinationBySubId.set(entry.subId, destination);
+        this.sendSubscribeFrame(ws, entry.subId, destination);
       });
 
       const isReconnect = this.hasConnectedBefore;
@@ -356,14 +411,20 @@ export class StompRealtimeClient {
     }
 
     if (frame.command === 'MESSAGE') {
-      const sub =
-        (frame.headers.subscription
-          ? this.subscriptionsById.get(frame.headers.subscription)
-          : undefined) ??
-        (frame.headers.destination
-          ? this.subscriptionsByDest.get(frame.headers.destination)
-          : undefined);
-      sub?.onMessage(frame);
+      const destFromSub = frame.headers.subscription
+        ? this.destinationBySubId.get(frame.headers.subscription)
+        : undefined;
+      const destination = destFromSub ?? frame.headers.destination;
+      if (!destination) return;
+      const entry = this.dynamicSubscriptions.get(destination);
+      if (!entry) return;
+      for (const handler of Array.from(entry.handlers)) {
+        try {
+          handler(frame);
+        } catch {
+          // Isolate handler errors across subscribers
+        }
+      }
       return;
     }
 

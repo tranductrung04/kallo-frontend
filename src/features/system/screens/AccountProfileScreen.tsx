@@ -61,6 +61,7 @@ import {
 import type { MainTabParamList, RootStackParamList } from "@/navigation/types";
 import { useTheme } from "@/theme";
 import { useAuth } from "@/features/auth/AuthProvider";
+import { useSystem } from "../SystemProvider";
 import { API_BASE_URL } from "@/services/api/client";
 import { resolveMediaImageUri } from "@/services/api/apiUtils";
 import {
@@ -170,6 +171,7 @@ export function AccountProfileScreen({ navigation }: Props) {
   const theme = useTheme();
   const isDark = theme.scheme === "dark";
   const { signOut, user, refreshUser, isDemoMode } = useAuth();
+  const { unreadCount } = useSystem();
   const { updateStepGoal } = useActivity();
   const { isOnline, syncNow } = useOfflineSync();
   const { showAlert, showConfirm } = useAlert();
@@ -1822,6 +1824,23 @@ export function AccountProfileScreen({ navigation }: Props) {
                 >
                   <BellIcon size={18} color={theme.colors.brandPrimary} />
                   <AppText variant="bodyMd">Trung tâm thông báo</AppText>
+                  {unreadCount > 0 && (
+                    <View
+                      style={{
+                        backgroundColor: theme.colors.calorieIn,
+                        borderRadius: 10,
+                        minWidth: 20,
+                        height: 20,
+                        paddingHorizontal: 6,
+                        alignItems: "center",
+                        justifyContent: "center",
+                      }}
+                    >
+                      <AppText variant="caption" color="#FFFFFF" style={{ fontSize: 11, fontWeight: "700" }}>
+                        {unreadCount > 99 ? "99+" : String(unreadCount)}
+                      </AppText>
+                    </View>
+                  )}
                 </View>
                 <AppText variant="bodySm" color={theme.colors.textSecondary}>
                   ›

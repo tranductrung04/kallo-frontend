@@ -70,13 +70,13 @@ assert.equal(deduplicated.length, 4, 'Deduplication correctly prevents duplicate
 // 3. Check Notifications & Smart Reminders (FR-SYS-01..04)
 const systemProviderSource = fs.readFileSync(path.join(root, 'src', 'features', 'system', 'SystemProvider.tsx'), 'utf8');
 assert.match(systemProviderSource, /INITIAL_NOTIFICATIONS/);
-assert.match(systemProviderSource, /DEFAULT_REMINDERS/);
+assert.match(systemProviderSource, /DEFAULT_NOTIFICATION_SETTINGS/);
+assert.match(systemProviderSource, /pushEnabled/);
 assert.match(systemProviderSource, /waterReminderEnabled/);
-assert.match(systemProviderSource, /breakfastReminderEnabled/);
-assert.match(systemProviderSource, /lunchReminderEnabled/);
-assert.match(systemProviderSource, /dinnerReminderEnabled/);
-assert.match(systemProviderSource, /overCalorieWarningEnabled/);
+assert.match(systemProviderSource, /mealReminderEnabled/);
+assert.match(systemProviderSource, /calorieAlertEnabled/);
 assert.match(systemProviderSource, /dndEnabled/);
+assert.match(systemProviderSource, /\/user\/queue\/notifications/);
 
 // Over-calorie alert rule check (FR-SYS-02)
 assert.match(systemProviderSource, /Cảnh báo Calo mục tiêu/);
@@ -88,11 +88,17 @@ const requiredFiles = [
   'src/services/offline/syncManager.ts',
   'src/services/offline/OfflineSyncProvider.tsx',
   'src/services/offline/index.ts',
+  'src/services/realtime/RealtimeProvider.tsx',
+  'src/services/notifications/pushService.ts',
+  'src/services/notifications/index.ts',
   'src/features/system/types.ts',
+  'src/features/system/api.ts',
+  'src/features/system/notificationMapper.ts',
   'src/features/system/SystemProvider.tsx',
   'src/features/system/screens/AccountProfileScreen.tsx',
   'src/features/system/screens/NotificationCenterScreen.tsx',
   'src/features/system/screens/ReminderSettingsScreen.tsx',
+  'src/features/system/components/TimePickerModal.tsx',
   'src/features/system/components/MaintenanceModal.tsx',
   'src/features/system/components/ForceUpdateModal.tsx',
   'src/features/system/index.ts',

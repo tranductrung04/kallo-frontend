@@ -22,6 +22,9 @@ ios/
 !*example*.env
 !*.example
 
+# Firebase admin credentials (never commit to frontend)
+firebase-service-account.json
+
 # Logs
 npm-debug.log*
 yarn-debug.log*
@@ -38,3 +41,5 @@ Thumbs.db
 .claude
 .mcp.json
 skills-lock.json
+
+google-services.json

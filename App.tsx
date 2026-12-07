@@ -14,6 +14,7 @@ import { NutritionProvider } from '@/features/nutrition/NutritionProvider';
 import { MealPlanProvider } from '@/features/meal-plan';
 import { GamificationProvider } from '@/features/gamification';
 import { OfflineSyncProvider } from '@/services/offline';
+import { RealtimeProvider } from '@/services/realtime';
 import { SystemProvider } from '@/features/system';
 import { AlertProvider, OfflineBanner, ToastProvider } from '@/components/common';
 
@@ -37,17 +38,19 @@ export default function App() {
             <ToastProvider>
               <AuthProvider>
                 <OfflineSyncProvider>
-                  <SystemProvider>
-                    <ActivityProvider>
-                      <NutritionProvider>
-                        <MealPlanProvider>
-                          <GamificationProvider>
-                            <AppContent />
-                          </GamificationProvider>
-                        </MealPlanProvider>
-                      </NutritionProvider>
-                    </ActivityProvider>
-                  </SystemProvider>
+                  <RealtimeProvider>
+                    <SystemProvider>
+                      <ActivityProvider>
+                        <NutritionProvider>
+                          <MealPlanProvider>
+                            <GamificationProvider>
+                              <AppContent />
+                            </GamificationProvider>
+                          </MealPlanProvider>
+                        </NutritionProvider>
+                      </ActivityProvider>
+                    </SystemProvider>
+                  </RealtimeProvider>
                 </OfflineSyncProvider>
               </AuthProvider>
             </ToastProvider>

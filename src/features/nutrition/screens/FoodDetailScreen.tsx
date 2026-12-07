@@ -155,21 +155,21 @@ export function FoodDetailScreen({ navigation, route }: Props) {
           <View style={styles.headerBlock}>
             <View style={styles.badgeRow}>
               {sourceLabel && (
-                <View style={[styles.badge, { backgroundColor: `${theme.colors.primary}20` }]}>
+                <View style={styles.badge}>
                   <AppText variant="caption" color={theme.colors.primary}>
                     {sourceLabel}
                   </AppText>
                 </View>
               )}
               {categoryLabel && (
-                <View style={[styles.badge, { backgroundColor: `${theme.colors.border}` }]}>
+                <View style={styles.badge}>
                   <AppText variant="caption" color={theme.colors.textMuted}>
                     {categoryLabel}
                   </AppText>
                 </View>
               )}
               {food.isVerified && (
-                <View style={[styles.badge, { backgroundColor: '#10B98120' }]}>
+                <View style={styles.badge}>
                   <AppText variant="caption" color="#10B981">
                     ✓ Đã kiểm chứng
                   </AppText>
@@ -255,28 +255,31 @@ export function FoodDetailScreen({ navigation, route }: Props) {
         {/* Meal slot selection */}
         <AppText variant="heading">Chọn buổi ăn</AppText>
         <View style={styles.meals}>
-          {MEAL_SLOTS.map((item) => (
-            <Pressable
-              key={item.key}
-              onPress={() => setMeal(item.key)}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: meal === item.key }}
-              style={[
-                styles.meal,
-                {
-                  borderColor: meal === item.key ? theme.colors.primary : theme.colors.border,
-                  backgroundColor:
-                    meal === item.key ? theme.colors.primarySurface : theme.colors.surface,
-                },
-              ]}
-            >
-              <AppText
-                color={meal === item.key ? theme.colors.primaryPressed : theme.colors.text}
+          {MEAL_SLOTS.map((item) => {
+            const isSelected = meal === item.key;
+            return (
+              <Pressable
+                key={item.key}
+                onPress={() => setMeal(item.key)}
+                accessibilityRole="radio"
+                accessibilityState={{ selected: isSelected }}
+                style={[
+                  styles.meal,
+                  {
+                    borderColor: isSelected ? theme.colors.primary : theme.colors.border,
+                    borderWidth: isSelected ? 1.5 : 1,
+                  },
+                ]}
               >
-                {item.label}
-              </AppText>
-            </Pressable>
-          ))}
+                <AppText
+                  variant={isSelected ? 'bodyMedium' : 'body'}
+                  color={isSelected ? theme.colors.primary : theme.colors.text}
+                >
+                  {item.label}
+                </AppText>
+              </Pressable>
+            );
+          })}
         </View>
 
         {/* Save button */}
