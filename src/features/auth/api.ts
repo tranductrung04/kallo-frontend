@@ -43,9 +43,7 @@ export type UserProfileResponse = {
   timezone: string;
   avatarUrl: string | null;
   role: string;
-  allergies?: string[];
-  provider?: string;
-  hasPassword?: boolean;
+  weightKg?: number | null;
 };
 
 export type AvatarResponse = {
@@ -265,4 +263,4 @@ export {
   saveHealthProfile,
   type HealthProfile,
   type HealthProfileResponse,
-} from '@/features/health-profile/api';
+} from '@/features/profile/api';

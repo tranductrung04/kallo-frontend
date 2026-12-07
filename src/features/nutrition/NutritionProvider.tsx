@@ -6,7 +6,7 @@ import { getUserScopedStorageKey } from '@/services/storage/userStorage';
 import { useOfflineSync } from '@/services/offline';
 import { createWeightLog, getWeightLogs } from '@/features/activity/api';
 import { useAuth } from '@/features/auth/AuthProvider';
-import { getHealthProfile, type HealthProfileResponse } from '@/features/health-profile/api';
+import { getHealthProfile, type HealthProfileResponse } from '@/features/profile/api';
 import {
   copyMealApi,
   createFoodLogApi,

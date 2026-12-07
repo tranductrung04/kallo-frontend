@@ -1,10 +1,9 @@
 import React, { useState } from 'react';
 import { Text, TouchableOpacity, View } from 'react-native';
+import { AppButton } from '@/components/common';
 import {
-  ChevronDownIcon,
   DropletIcon,
   LightningIcon,
-  SparklesIcon,
   WheatIcon,
 } from '@/components/icons';
 import { useReportStyles } from './ReportOverviewScreen.styles';
@@ -98,7 +97,7 @@ export function DayMacroSection({
             <Text style={styles.macroColValue}>{proteinGrams} g</Text>
             <View style={styles.macroPillBadge}>
               <Text style={styles.pillNumWhite}>{proteinPct}</Text>
-              <Text style={styles.pillNumPurple}> / {targetProteinPct}%</Text>
+              <Text style={styles.pillNumWhite}> / {targetProteinPct}%</Text>
             </View>
           </TouchableOpacity>
 
@@ -119,7 +118,7 @@ export function DayMacroSection({
             <Text style={styles.macroColValue}>{carbsGrams} g</Text>
             <View style={styles.macroPillBadge}>
               <Text style={styles.pillNumWhite}>{carbsPct}</Text>
-              <Text style={styles.pillNumPurple}> / {targetCarbsPct}%</Text>
+              <Text style={styles.pillNumWhite}> / {targetCarbsPct}%</Text>
             </View>
           </TouchableOpacity>
 
@@ -140,39 +139,19 @@ export function DayMacroSection({
             <Text style={styles.macroColValue}>{fatGrams} g</Text>
             <View style={styles.macroPillBadge}>
               <Text style={styles.pillNumWhite}>{fatPct}</Text>
-              <Text style={styles.pillNumPurple}> / {targetFatPct}%</Text>
+              <Text style={styles.pillNumWhite}> / {targetFatPct}%</Text>
             </View>
           </TouchableOpacity>
         </View>
 
         {/* Button: So sánh các chỉ số khác -> Mở bảng so sánh dinh dưỡng */}
-        <TouchableOpacity
+        <AppButton
+          label="So sánh các chỉ số khác"
+          variant="outline"
           onPress={() => setIsModalVisible(true)}
-          style={styles.expandButton}
-          activeOpacity={0.7}
-          accessibilityRole="button"
+          style={{ marginTop: 16 }}
           accessibilityLabel="So sánh các chỉ số khác"
-        >
-          <Text style={styles.expandButtonText}>So sánh các chỉ số khác</Text>
-          <ChevronDownIcon size={16} color={theme.colors.textSecondary} />
-        </TouchableOpacity>
-      </View>
-
-      {/* Meal Optimization Card */}
-      <View style={[styles.cardSurface, styles.optimizationCard]}>
-        <View style={styles.optBadgeContainer}>
-          <SparklesIcon size={14} color={theme.colors.brandPrimary} />
-          <Text style={styles.optBadgeText}>Tối ưu bữa ăn</Text>
-        </View>
-
-        <Text style={styles.optimizationTitle}>
-          {!hasLogs ? 'Hôm nay vẫn chưa có gì' : 'Phân bổ calo bữa ăn'}
-        </Text>
-        <Text style={styles.optimizationSubtitle}>
-          {!hasLogs
-            ? 'Thêm món ăn vào nhật ký để Kallo có thể hiểu rõ hơn thói quen ăn uống của bạn.'
-            : 'Bữa ăn hôm nay đã phân bổ hợp lý theo mục tiêu calo.'}
-        </Text>
+        />
       </View>
 
       {/* Nutrient Comparison Modal (Khuyến nghị vs Tổng) */}

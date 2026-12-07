@@ -102,8 +102,8 @@ export function RootNavigator() {
         <Stack.Screen name="HealthMetrics" component={HealthMetricsScreen} options={{ headerShown: false }} />
         <Stack.Screen name="MeasurementGuide" component={MeasurementGuideScreen} options={{ headerShown: false, presentation: 'modal' }} />
         <Stack.Screen name="MealPlanOverview" component={MealPlanOverviewScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="MealPlanWizard" component={MealPlanWizardScreen} options={{ title: 'Tạo thực đơn AI' }} />
-        <Stack.Screen name="MealPlanDetail" component={MealPlanDetailScreen} options={{ title: 'Chi tiết thực đơn' }} />
+        <Stack.Screen name="MealPlanWizard" component={MealPlanWizardScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="MealPlanDetail" component={MealPlanDetailScreen} options={{ headerShown: false }} />
         <Stack.Screen name="NutritionChat" component={NutritionChatScreen} options={{ headerShown: false }} />
         <Stack.Screen name="ChatHistory" component={ChatHistoryScreen} options={{ headerShown: false }} />
         <Stack.Screen name="VoiceLogModal" component={VoiceLogModal} options={{ headerShown: false, presentation: 'modal' }} />

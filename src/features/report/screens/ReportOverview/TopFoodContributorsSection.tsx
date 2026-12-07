@@ -1,6 +1,7 @@
 import React from 'react';
-import { Text, TouchableOpacity, View } from 'react-native';
-import { DropletIcon, EmptyFolderIllustration, LightningIcon, WheatIcon } from '@/components/icons';
+import { Image, Text, TouchableOpacity, View } from 'react-native';
+import { images } from '@/assets/images';
+import { DropletIcon, LightningIcon, WheatIcon } from '@/components/icons';
 import { useReportStyles } from './ReportOverviewScreen.styles';
 
 export type ContributorItem = {
@@ -101,7 +102,12 @@ export function TopFoodContributorsSection({
       {/* Content Box */}
       {contributors.length === 0 ? (
         <View style={styles.emptyDashedBox}>
-          <EmptyFolderIllustration size={130} />
+          <Image
+            source={images.emptyState}
+            style={{ width: 120, height: 120 }}
+            resizeMode="contain"
+            accessibilityLabel="Chưa có dữ liệu thực phẩm"
+          />
           <Text style={styles.emptyDashedText}>Bạn chưa có dữ liệu</Text>
         </View>
       ) : (

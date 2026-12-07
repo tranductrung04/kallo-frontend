@@ -1,20 +1,19 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Image,
   SafeAreaView,
   StyleSheet,
-  TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { images } from '@/assets/images';
 import { AppText, KeyboardAwareScrollView, KeyboardSafeView } from '@/components/common';
-import { CheckIcon, ChevronLeftIcon, CloseXIcon, PlusIcon } from '@/components/icons';
+import { CheckIcon, ChevronLeftIcon, PlusIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
-import { AnimatedCard, AnimatedRadio } from '../components';
+import { AnimatedCard } from '../components';
 import { useHealthProfileDraft } from '../hooks/useHealthProfileDraft';
-import { COMMON_ALLERGIES, STANDARD_ALLERGENS } from '../types';
+import { STANDARD_ALLERGENS } from '../types';
 import { getIngredientsApi } from '@/features/nutrition/foodApi';
 import type { IngredientResponse } from '@/features/nutrition/foodTypes';
 
@@ -25,21 +24,6 @@ interface DietAndAllergiesSelectionScreenProps {
   hideHeader?: boolean;
 }
 
-interface DietPreferenceItem {
-  key: string;
-  label: string;
-  desc: string;
-}
-
-const DIET_PREFERENCES: DietPreferenceItem[] = [
-  { key: 'standard', label: 'Ăn đa dạng', desc: 'Không kiêng khem, ăn đầy đủ nhóm chất' },
-  { key: 'eat_clean', label: 'Eat Clean', desc: 'Ưu tiên đồ tươi sống, ít chế biến, ít gia vị' },
-  { key: 'flexitarian', label: 'Ăn chay linh hoạt', desc: 'Chủ yếu ăn chay, thỉnh thoảng có thịt cá' },
-  { key: 'vegan', label: 'Ăn chay thuần', desc: '100% nguồn gốc thực vật, không thịt sữa trứng' },
-  { key: 'keto', label: 'Keto / Low-Carb', desc: 'Giảm tối đa tinh bột, tăng chất béo tốt' },
-  { key: 'mediterranean', label: 'Địa Trung Hải', desc: 'Nhiều cá, dầu ô liu, rau củ và ngũ cốc nguyên hạt' },
-];
-
 export function DietAndAllergiesSelectionScreen({
   navigation,
   onNext,
@@ -49,69 +33,76 @@ export function DietAndAllergiesSelectionScreen({
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const isDark = theme.scheme === 'dark';
-  const {
-    draft,
-    toggleAllergy,
-    addCustomAllergy,
-    updateDraft,
-    setDietaryPreference,
-  } = useHealthProfileDraft();
+  const { draft, updateDraft } = useHealthProfileDraft();
 
-  const [selectedDiet, setSelectedDiet] = useState<string>(
-    draft.dietaryPreference || 'standard'
-  );
-  const [customInput, setCustomInput] = useState('');
   const [backendAllergens, setBackendAllergens] = useState<IngredientResponse[]>([]);
 
   useEffect(() => {
+    let active = true;
     getIngredientsApi({ allergenOnly: true })
       .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
+        if (active && Array.isArray(data) && data.length > 0) {
           setBackendAllergens(data);
         }
       })
       .catch(() => undefined);
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleSelectDiet = (key: string) => {
-    setSelectedDiet(key);
-    setDietaryPreference(key);
-  };
+  const allergenList = useMemo(
+    () =>
+      backendAllergens.length > 0
+        ? backendAllergens.map((item) => ({
+            id: item.id,
+            name: item.name,
+          }))
+        : STANDARD_ALLERGENS.map((item) => ({
+            id: item.id,
+            name: item.nameVi,
+          })),
+    [backendAllergens]
+  );
 
-  const handleToggleAllergy = (allergy: string) => {
-    toggleAllergy(allergy);
-  };
-
-  const handleAddCustom = () => {
-    const trimmed = customInput.trim();
-    if (trimmed) {
-      updateDraft('customAllergy', trimmed);
-      addCustomAllergy();
-      setCustomInput('');
+  const [selectedAllergyIds, setSelectedAllergyIds] = useState<string[]>(() => {
+    if (draft.allergyIngredientIds && draft.allergyIngredientIds.length > 0) {
+      return draft.allergyIngredientIds;
     }
+    const matched: string[] = [];
+    (draft.allergies || []).forEach((name) => {
+      const found = STANDARD_ALLERGENS.find(
+        (a) =>
+          a.nameVi.toLowerCase() === name.toLowerCase() ||
+          a.name.toLowerCase() === name.toLowerCase()
+      );
+      if (found && !matched.includes(found.id)) {
+        matched.push(found.id);
+      }
+    });
+    return matched;
+  });
+
+  const syncAllergiesToDraft = (nextIds: string[]) => {
+    const names = nextIds
+      .map((id) => allergenList.find((item) => item.id === id)?.name)
+      .filter((name): name is string => Boolean(name));
+    updateDraft('allergyIngredientIds', nextIds);
+    updateDraft('allergies', names);
+  };
+
+  const handleToggleAllergyId = (id: string) => {
+    setSelectedAllergyIds((prev) => {
+      const next = prev.includes(id)
+        ? prev.filter((item) => item !== id)
+        : [...prev, id];
+      syncAllergiesToDraft(next);
+      return next;
+    });
   };
 
   const handleNext = () => {
-    // Map selected allergies to standard backend ingredient IDs
-    const ingredientIds: string[] = [];
-    const allergenList = backendAllergens.length > 0 ? backendAllergens : STANDARD_ALLERGENS;
-    draft.allergies.forEach((name) => {
-      const found = allergenList.find((a) => {
-        const nameVi = 'nameVi' in a ? (a as { nameVi: string }).nameVi : a.name;
-        return (
-          nameVi.toLowerCase().includes(name.toLowerCase()) ||
-          name.toLowerCase().includes(nameVi.toLowerCase()) ||
-          a.name.toLowerCase().includes(name.toLowerCase())
-        );
-      });
-      if (found && !ingredientIds.includes(found.id)) {
-        ingredientIds.push(found.id);
-      }
-    });
-
-    if (ingredientIds.length > 0) {
-      updateDraft('allergyIngredientIds', ingredientIds);
-    }
+    syncAllergiesToDraft(selectedAllergyIds);
 
     if (onNext) {
       onNext();
@@ -177,12 +168,12 @@ export function DietAndAllergiesSelectionScreen({
                 { color: '#111827' },
               ]}
             >
-              Sở thích ăn uống & dị ứng của bạn?
+              Bạn có dị ứng thực phẩm nào không?
             </AppText>
           </View>
         </View>
 
-        {/* ── Section 1: Chế độ ăn uống yêu thích ─────────────────── */}
+        {/* ── Dị ứng thực phẩm (từ danh mục hệ thống DB) ──────────── */}
         <View style={styles.section}>
           <AppText
             style={[
@@ -190,83 +181,7 @@ export function DietAndAllergiesSelectionScreen({
               { color: isDark ? '#FFFFFF' : theme.colors.textPrimary },
             ]}
           >
-            Chế độ ăn ưa thích
-          </AppText>
-          <AppText
-            style={[
-              styles.sectionSubtitle,
-              { color: isDark ? '#CBD5E1' : theme.colors.textSecondary },
-            ]}
-          >
-            Chọn chế độ ăn bạn muốn duy trì để Kallo gợi ý thực đơn phù hợp nhất
-          </AppText>
-
-          <View style={styles.dietList}>
-            {DIET_PREFERENCES.map((item) => {
-              const isSelected = selectedDiet === item.key;
-              return (
-                <AnimatedCard
-                  key={item.key}
-                  selected={isSelected}
-                  onPress={() => handleSelectDiet(item.key)}
-                  style={styles.dietCard}
-                  selectedBorderColor={theme.colors.brandPrimary}
-                  selectedBgColor={'transparent'}
-                  unselectedBorderColor={isDark ? '#2E2352' : theme.colors.surfaceBorder}
-                  unselectedBgColor={isDark ? '#1A1433' : theme.colors.surfaceMid}
-                  activeScale={0.97}
-                  accessibilityRole="radio"
-                  accessibilityLabel={`${item.label}, ${item.desc}`}
-                >
-                  <View style={styles.dietInner}>
-                    <View style={styles.dietTextWrap}>
-                      <AppText
-                        style={[
-                          styles.dietLabel,
-                          {
-                            color: isSelected
-                              ? isDark
-                                ? '#E9D5FF'
-                                : theme.colors.brandPrimary
-                              : isDark
-                                ? '#E2E8F0'
-                                : theme.colors.textPrimary,
-                          },
-                        ]}
-                      >
-                        {item.label}
-                      </AppText>
-                      <AppText
-                        style={[
-                          styles.dietDesc,
-                          { color: isDark ? '#A098BD' : theme.colors.textSecondary },
-                        ]}
-                      >
-                        {item.desc}
-                      </AppText>
-                    </View>
-                    <AnimatedRadio
-                      selected={isSelected}
-                      activeColor={theme.colors.brandPrimary}
-                      inactiveColor={isDark ? '#473B6B' : theme.colors.surfaceBorder}
-                      size={22}
-                    />
-                  </View>
-                </AnimatedCard>
-              );
-            })}
-          </View>
-        </View>
-
-        {/* ── Section 2: Dị ứng thực phẩm ────────────────────────── */}
-        <View style={styles.section}>
-          <AppText
-            style={[
-              styles.sectionTitle,
-              { color: isDark ? '#FFFFFF' : theme.colors.textPrimary },
-            ]}
-          >
-            Dị ứng & Kiêng kỵ thực phẩm
+            Dị ứng thực phẩm
           </AppText>
           <AppText
             style={[
@@ -278,13 +193,13 @@ export function DietAndAllergiesSelectionScreen({
           </AppText>
 
           <View style={styles.pillsContainer}>
-            {COMMON_ALLERGIES.map((allergy) => {
-              const isSelected = draft.allergies.includes(allergy);
+            {allergenList.map((allergen) => {
+              const isSelected = selectedAllergyIds.includes(allergen.id);
               return (
                 <AnimatedCard
-                  key={allergy}
+                  key={allergen.id}
                   selected={isSelected}
-                  onPress={() => handleToggleAllergy(allergy)}
+                  onPress={() => handleToggleAllergyId(allergen.id)}
                   style={styles.allergyPill}
                   selectedBorderColor={theme.colors.brandPrimary}
                   selectedBgColor={theme.colors.brandPrimary}
@@ -292,7 +207,7 @@ export function DietAndAllergiesSelectionScreen({
                   unselectedBgColor={isDark ? '#1F173B' : theme.colors.surfaceMid}
                   activeScale={0.93}
                   accessibilityRole="checkbox"
-                  accessibilityLabel={allergy}
+                  accessibilityLabel={allergen.name}
                 >
                   <View style={styles.allergyPillInner}>
                     {isSelected ? (
@@ -316,95 +231,13 @@ export function DietAndAllergiesSelectionScreen({
                         },
                       ]}
                     >
-                      {allergy}
+                      {allergen.name}
                     </AppText>
                   </View>
                 </AnimatedCard>
               );
             })}
           </View>
-
-          {/* Custom Allergy Input */}
-          <View
-            style={[
-              styles.customInputRow,
-              {
-                backgroundColor: isDark ? '#1E173C' : theme.colors.surfaceMid,
-                borderColor: isDark ? '#34285D' : theme.colors.surfaceBorder,
-              },
-            ]}
-          >
-            <TextInput
-              value={customInput}
-              onChangeText={setCustomInput}
-              placeholder="Thành phần dị ứng khác (ví dụ: Thịt bò, mè...)"
-              placeholderTextColor={isDark ? '#5B537F' : theme.colors.textDisabled}
-              style={[
-                styles.customTextInput,
-                { color: isDark ? '#FFFFFF' : theme.colors.textPrimary },
-              ]}
-              returnKeyType="done"
-              onSubmitEditing={handleAddCustom}
-            />
-            <TouchableOpacity
-              onPress={handleAddCustom}
-              activeOpacity={0.8}
-              style={[
-                styles.addCustomBtn,
-                { backgroundColor: theme.colors.brandAction },
-                !customInput.trim() && {
-                  backgroundColor: isDark ? '#3D3163' : '#E4E0F0',
-                },
-              ]}
-              disabled={!customInput.trim()}
-            >
-              <AppText
-                style={[
-                  styles.addCustomBtnText,
-                  !customInput.trim() && !isDark && { color: '#A6A1B8' },
-                ]}
-              >
-                Thêm
-              </AppText>
-            </TouchableOpacity>
-          </View>
-
-          {/* List of custom added allergies */}
-          {draft.allergies.filter((a) => !COMMON_ALLERGIES.includes(a)).length > 0 && (
-            <View style={styles.customPillsList}>
-              <AppText
-                style={[
-                  styles.customPillsLabel,
-                  { color: isDark ? '#94A3B8' : theme.colors.textSecondary },
-                ]}
-              >
-                Đã thêm:
-              </AppText>
-              <View style={styles.pillsContainer}>
-                {draft.allergies
-                  .filter((a) => !COMMON_ALLERGIES.includes(a))
-                  .map((customAllergy) => (
-                    <TouchableOpacity
-                      key={customAllergy}
-                      onPress={() => handleToggleAllergy(customAllergy)}
-                      activeOpacity={0.8}
-                      style={[
-                        styles.customAddedPill,
-                        {
-                          backgroundColor: theme.colors.brandPrimary,
-                          borderColor: theme.colors.brandPrimary,
-                        },
-                      ]}
-                    >
-                      <CloseXIcon size={12} color="#FFFFFF" strokeWidth={2.4} />
-                      <AppText style={styles.customAddedPillText}>
-                        {customAllergy}
-                      </AppText>
-                    </TouchableOpacity>
-                  ))}
-              </View>
-            </View>
-          )}
         </View>
 
         {/* ── Bottom Action Button ───────────────────────────────── */}

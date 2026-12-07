@@ -176,7 +176,6 @@ export function createStyles(theme: ThemeContextValue | { colors: ColorTokens })
       width: 34,
       height: 34,
       borderRadius: 17,
-      backgroundColor: c.brandSoftTint,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -189,7 +188,6 @@ export function createStyles(theme: ThemeContextValue | { colors: ColorTokens })
       width: 34,
       height: 34,
       borderRadius: 17,
-      backgroundColor: c.brandSoftTint,
       alignItems: 'center',
       justifyContent: 'center',
     },
@@ -219,7 +217,7 @@ export function createStyles(theme: ThemeContextValue | { colors: ColorTokens })
     // ── Insight Card ──
     insightCard: {
       paddingVertical: 14,
-      backgroundColor: c.surfaceHigh,
+      backgroundColor: c.surfaceMid,
     },
     insightHeaderRow: {
       flexDirection: 'row',
@@ -268,7 +266,6 @@ export function createStyles(theme: ThemeContextValue | { colors: ColorTokens })
     macroPillBadge: {
       flexDirection: 'row',
       alignItems: 'center',
-      backgroundColor: c.surfaceHigh,
       paddingHorizontal: 10,
       paddingVertical: 4,
       borderRadius: 12,
@@ -395,7 +392,7 @@ export function createStyles(theme: ThemeContextValue | { colors: ColorTokens })
       borderWidth: 1,
       borderStyle: 'dashed',
       borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceHigh,
+      backgroundColor: c.surfaceMid,
       borderRadius: 18,
       paddingVertical: 36,
       alignItems: 'center',

@@ -4,6 +4,7 @@ import {
   Dimensions,
   Easing,
   FlatList,
+  Image,
   SafeAreaView,
   StyleSheet,
   TouchableOpacity,
@@ -11,8 +12,9 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
+import { images } from '@/assets/images';
 import { AppText } from '@/components/common';
-import { CircleCheckIcon, HourglassIcon, StarIcon } from '@/components/icons';
+import { CircleCheckIcon, StarIcon } from '@/components/icons';
 import { useTheme } from '@/theme';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
@@ -196,23 +198,14 @@ export function CalculatingPlanScreen({
       ]}
     >
       <View style={styles.content}>
-        {/* ── Top Mascot / Hourglass Icon ─────────────────────────── */}
+        {/* ── Top Mascot / Waiting Illustration ──────────────────── */}
         <Animated.View style={[styles.iconWrap, { transform: [{ scale: hourglassScale }] }]}>
-          <View
-            style={[
-              styles.hourglassBadge,
-              {
-                backgroundColor: theme.colors.brandSoftTint,
-                borderColor: isDark ? '#3D3068' : theme.colors.surfaceBorder,
-              },
-            ]}
-          >
-            <HourglassIcon
-              size={34}
-              color={theme.colors.brandPrimary}
-              strokeWidth={2.2}
-            />
-          </View>
+          <Image
+            source={images.onboardingWaiting}
+            style={styles.waitingImage}
+            resizeMode="contain"
+            accessibilityLabel="Kallo đang tính toán"
+          />
         </Animated.View>
 
         {/* ── Heading ────────────────────────────────────────────── */}
@@ -542,13 +535,9 @@ const styles = StyleSheet.create({
     marginTop: 20,
     marginBottom: 8,
   },
-  hourglassBadge: {
-    width: 72,
-    height: 72,
-    borderRadius: 24,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+  waitingImage: {
+    width: 112,
+    height: 112,
   },
   title: {
     fontSize: 22,

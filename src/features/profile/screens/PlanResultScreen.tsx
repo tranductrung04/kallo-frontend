@@ -22,9 +22,12 @@ import { AppText, useAlert } from '@/components/common';
 import {
   ChevronLeftIcon,
   DropletIcon,
+  EqualIcon,
   FlameIcon,
   InfoIcon,
   LightningIcon,
+  MinusIcon,
+  PlusIcon,
   WheatIcon,
 } from '@/components/icons';
 import { useTheme } from '@/theme';
@@ -106,7 +109,7 @@ export function PlanResultScreen({
   }, [contextResult, draft, age, heightCm, currentWeight, weeklyRate]);
 
   const dailyCalorieGoal = useMemo(() => {
-    return result?.dailyCalorieGoal || 2419;
+    return Math.round(result?.dailyCalorieGoal || 0);
   }, [result]);
 
   const weeklyCalorieGoal = useMemo(() => {
@@ -155,22 +158,30 @@ export function PlanResultScreen({
     return `${Math.round(targetWeight)} Kg vào ${day} thg ${month}, ${year}`;
   }, [isMaintain, targetWeight, currentWeight, weeklyRate]);
 
-  // Nutrition Macro Distribution
-  const proteinPercent = 20;
-  const carbsPercent = 50;
-  const fatPercent = 30;
-
+  // Nutrition Macro Distribution (synced with backend ProfileDomainService)
   const proteinGrams = useMemo(() => {
-    return Math.round((dailyCalorieGoal * (proteinPercent / 100)) / 4);
-  }, [dailyCalorieGoal]);
+    return Math.round(result?.macros?.proteinGrams ?? 0);
+  }, [result]);
 
   const carbsGrams = useMemo(() => {
-    return Math.round((dailyCalorieGoal * (carbsPercent / 100)) / 4);
-  }, [dailyCalorieGoal]);
+    return Math.round(result?.macros?.carbsGrams ?? 0);
+  }, [result]);
 
   const fatGrams = useMemo(() => {
-    return Math.round((dailyCalorieGoal * (fatPercent / 100)) / 9);
-  }, [dailyCalorieGoal]);
+    return Math.round(result?.macros?.fatGrams ?? 0);
+  }, [result]);
+
+  const proteinPercent = useMemo(() => {
+    return Math.round(result?.macros?.protein ?? 0);
+  }, [result]);
+
+  const fatPercent = useMemo(() => {
+    return Math.round(result?.macros?.fat ?? 0);
+  }, [result]);
+
+  const carbsPercent = useMemo(() => {
+    return Math.max(0, 100 - proteinPercent - fatPercent);
+  }, [proteinPercent, fatPercent]);
 
   // Donut chart calculations
   const donutRadius = 45;
@@ -444,22 +455,11 @@ export function PlanResultScreen({
             <AppText
               style={[
                 styles.sectionHeaderTitle,
-                { color: isDark ? '#FFFFFF' : theme.colors.textPrimary },
+                { color: theme.colors.textPrimary },
               ]}
             >
               Lượng calo mục tiêu bạn cần nạp
             </AppText>
-            <View
-              style={[
-                styles.infoBadge,
-                { backgroundColor: isDark ? '#34265E' : '#EDE5FF' },
-              ]}
-            >
-              <InfoIcon
-                size={14}
-                color={isDark ? '#BCA4FA' : theme.colors.brandPrimary}
-              />
-            </View>
           </View>
 
           <AppText
@@ -476,11 +476,6 @@ export function PlanResultScreen({
           <View
             style={[
               styles.dualTile,
-              {
-                backgroundColor: isDark
-                  ? '#BCA4FA'
-                  : theme.colors.brandSoftTint,
-              },
             ]}
           >
             {/* Daily */}
@@ -577,7 +572,6 @@ export function PlanResultScreen({
                   { color: isDark ? '#94A3B8' : theme.colors.textDisabled },
                 ]}
               >
-                ℹ
               </AppText>
             </View>
             <AppText
@@ -602,20 +596,27 @@ export function PlanResultScreen({
           <View
             style={[
               styles.operatorCircle,
-              {
-                backgroundColor: isDark ? '#2A1F4D' : '#EDE5FF',
-                borderColor: isDark ? '#3D2F6B' : '#D4C7F8',
-              },
             ]}
           >
-            <AppText
-              style={[
-                styles.operatorText,
-                { color: isDark ? '#FFFFFF' : theme.colors.brandPrimary },
-              ]}
-            >
-              {isGain ? '+' : isLose ? '-' : '='}
-            </AppText>
+            {isGain ? (
+              <PlusIcon
+                size={18}
+                color={isDark ? '#FFFFFF' : theme.colors.brandPrimary}
+                strokeWidth={2.6}
+              />
+            ) : isLose ? (
+              <MinusIcon
+                size={18}
+                color={isDark ? '#FFFFFF' : theme.colors.brandPrimary}
+                strokeWidth={2.6}
+              />
+            ) : (
+              <EqualIcon
+                size={18}
+                color={isDark ? '#FFFFFF' : theme.colors.brandPrimary}
+                strokeWidth={2.6}
+              />
+            )}
           </View>
 
           {/* Box 2: Deficit/Surplus */}
@@ -907,16 +908,16 @@ export function PlanResultScreen({
               { color: isDark ? '#FFFFFF' : '#92400E' },
             ]}
           >
-            Bạn có thể tuỳ chỉnh chế độ ăn tại mục{' '}
+            Bạn có thể cập nhật thể chất và mục tiêu bất cứ lúc nào tại mục{' '}
             <AppText
               style={[
                 styles.boldNoticeText,
                 { color: isDark ? '#FFFFFF' : '#78350F' },
               ]}
             >
-              “Tuỳ chỉnh mục tiêu”
-            </AppText>{' '}
-            dựa theo nhu cầu của bạn.
+              “Hồ sơ cá nhân”
+            </AppText>
+            .
           </AppText>
         </View>
 
@@ -1037,7 +1038,6 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#34265E',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1054,7 +1054,6 @@ const styles = StyleSheet.create({
   },
   dualTile: {
     flexDirection: 'row',
-    backgroundColor: '#BCA4FA',
     borderRadius: 18,
     paddingVertical: 18,
     paddingHorizontal: 12,
@@ -1133,12 +1132,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#2A1F4D',
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 8,
-    borderWidth: 1,
-    borderColor: '#3D2F6B',
   },
   operatorText: {
     fontSize: 18,

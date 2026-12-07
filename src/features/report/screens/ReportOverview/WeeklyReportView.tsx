@@ -87,15 +87,6 @@ export function WeeklyReportView({
 
       {/* Macro Distribution Donut Chart */}
       <MacroReportChart macroData={weekMacroData} />
-
-      {/* Weight Trend Line Chart */}
-      <WeightTrendChart
-        points={trendPoints}
-        targetWeightKg={targetWeightKg}
-      />
-
-      {/* AI Weight Forecast Card with Lamp Icon */}
-      <WeightForecastCard forecast={forecast} />
     </View>
   );
 }

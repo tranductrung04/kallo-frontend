@@ -19,4 +19,4 @@ export {
   CalculatingPlanScreen,
   PlanResultScreen,
   HealthProfileWizardScreen,
-} from '@/features/health-profile/screens';
+} from '@/features/profile/screens';

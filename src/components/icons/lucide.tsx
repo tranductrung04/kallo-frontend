@@ -28,6 +28,7 @@ import {
   Droplet,
   Droplets,
   Dumbbell,
+  Equal,
   Flag,
   Flame,
   Footprints,
@@ -161,6 +162,7 @@ export const ChevronUpIcon = fromLucide(ChevronUp, { defaultSize: 20 });
 export const CloseXIcon = fromLucide(X, { defaultSize: 20, strokeWidth: 2.2 });
 export const PlusIcon = fromLucide(Plus, { defaultSize: 14, strokeWidth: 2.4 });
 export const MinusIcon = fromLucide(Minus, { defaultSize: 14, strokeWidth: 2.4 });
+export const EqualIcon = fromLucide(Equal, { defaultSize: 14, strokeWidth: 2.4 });
 
 export function CirclePlusIcon({
   size = 20,
