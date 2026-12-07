@@ -1,14 +1,15 @@
 import React from 'react';
 import {
+  Image,
   Text,
   TextInput,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { images } from '@/assets/images';
 import {
   BookPlusIcon,
   ChevronLeftIcon,
-  EmptyFolderIllustration,
   InfoIcon,
   QuickBarcodeIcon,
   QuickSparklesIcon,
@@ -327,7 +328,12 @@ export function FoodSearchEmptyState({
   if (isSearchActive) {
     return (
       <View style={styles.emptyContainer}>
-        <EmptyFolderIllustration size={120} />
+        <Image
+          source={images.searchNotFound}
+          style={{ width: 120, height: 120 }}
+          resizeMode="contain"
+          accessibilityLabel="Không tìm thấy món"
+        />
         <Text style={styles.emptyTitle}>Không tìm thấy món</Text>
         <Text style={styles.emptySubtitle}>
           Thử tìm với tên không dấu hoặc tạo món ăn mới.
@@ -346,7 +352,12 @@ export function FoodSearchEmptyState({
   if (activeTab === 'mine') {
     return (
       <View style={styles.emptyContainer}>
-        <EmptyFolderIllustration size={140} />
+        <Image
+          source={images.courseEmpty01}
+          style={{ width: 130, height: 130 }}
+          resizeMode="contain"
+          accessibilityLabel="Tạo mới thực phẩm"
+        />
         <Text style={styles.emptyTitle}>Tạo mới thực phẩm</Text>
         <Text style={styles.emptySubtitle}>
           {'Tạo mới thực phẩm của riêng mình và sử\ndụng trong quá trình theo dõi cân nặng\nmột cách dễ dàng'}
@@ -359,7 +370,12 @@ export function FoodSearchEmptyState({
   if (activeTab === 'favorite') {
     return (
       <View style={styles.emptyContainer}>
-        <EmptyFolderIllustration size={140} />
+        <Image
+          source={images.favoriteFoodEmpty}
+          style={{ width: 130, height: 130 }}
+          resizeMode="contain"
+          accessibilityLabel="Bạn chưa có mục yêu thích"
+        />
         <Text style={styles.emptyTitle}>Bạn chưa có mục yêu thích</Text>
         <Text style={styles.emptySubtitle}>
           {'Để truy cập nhanh hơn trong các lần tới.\nChỉ cần nhấn vào biểu tượng Trái tim khi xem\nthông tin thực phẩm!'}
@@ -371,7 +387,12 @@ export function FoodSearchEmptyState({
   // Mặc định: tab "Gần đây" chưa có thông tin
   return (
     <View style={styles.emptyContainer}>
-      <EmptyFolderIllustration size={140} />
+      <Image
+        source={images.emptyState}
+        style={{ width: 130, height: 130 }}
+        resizeMode="contain"
+        accessibilityLabel="Chưa có thông tin"
+      />
       <Text style={styles.emptyTitle}>Chưa có thông tin</Text>
       <Text style={styles.emptySubtitle}>
         {'Hệ thống chưa ghi nhận thông tin bạn\nđã nhập gần đây'}

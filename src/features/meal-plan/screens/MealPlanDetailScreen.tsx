@@ -1,30 +1,59 @@
-import React, { useMemo, useState } from 'react';
+import React, { useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Modal,
-  SafeAreaView,
   ScrollView,
   StatusBar,
-  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
-import { AppButton, AppCard, AppText, useAlert } from '@/components/common';
-import { CheckIcon, CloseXIcon } from '@/components/icons';
+import { images } from '@/assets/images';
+import {
+  AppAlert,
+  AppButton,
+  AppCard,
+  AppText,
+  ProgressBar,
+  useAlert,
+} from '@/components/common';
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CloseXIcon,
+  DropletIcon,
+  LightningIcon,
+  RefreshCwIcon,
+  SparklesIcon,
+  TriangleAlertIcon,
+  WheatIcon,
+} from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { getApiErrorMessage, isUuid } from '@/services/api/apiUtils';
-import { useTheme, type ThemeContextValue } from '@/theme';
+import { MealPlanHeader } from '../components';
 import type { MealPlanItem } from '../types';
 import { useMealPlan } from '../MealPlanProvider';
 import { findSwapCandidates, formatVnd } from '../utils';
+import {
+  getPlanStatusMeta,
+  useMealPlanStyles,
+} from './mealPlanStyles';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
+const MEAL_LABELS: Record<string, string> = {
+  breakfast: 'Bữa sáng (25%)',
+  lunch: 'Bữa trưa (35%)',
+  dinner: 'Bữa tối (30%)',
+  snack: 'Bữa phụ (10%)',
+};
+
 export function MealPlanDetailScreen() {
-  const theme = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const insets = useSafeAreaInsets();
+  const { theme, styles } = useMealPlanStyles();
   const navigation = useNavigation<NavigationProp>();
   const {
     currentPlan,
@@ -45,15 +74,37 @@ export function MealPlanDetailScreen() {
 
   if (!currentPlan) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.canvasBase }]}>
+      <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safe}>
         <StatusBar
           barStyle={theme.scheme === 'dark' ? 'light-content' : 'dark-content'}
           backgroundColor={theme.colors.canvasBase}
         />
+        <MealPlanHeader
+          title="Chi tiết thực đơn"
+          onBack={() => navigation.goBack()}
+        />
         <View style={styles.emptyContainer}>
-          <AppText variant="headlineMd">Chưa có thực đơn nào</AppText>
+          <Image
+            source={images.mealPlanEmpty}
+            style={styles.emptyIllustration}
+            resizeMode="contain"
+            accessibilityLabel="Chưa có thực đơn"
+          />
+          <AppText variant="headlineMd" align="center">
+            Chưa có thực đơn nào
+          </AppText>
+          <AppText
+            variant="bodyMd"
+            color={theme.colors.textSecondary}
+            align="center"
+            style={styles.emptySubtitle}
+          >
+            Hãy tạo thực đơn cá nhân hóa hoặc chọn một kế hoạch gợi ý để xem chi tiết từng bữa ăn.
+          </AppText>
           <AppButton
             label="Tạo thực đơn mới"
+            variant="primary"
+            style={styles.emptyCtaButton}
             onPress={() => navigation.navigate('MealPlanWizard')}
           />
         </View>
@@ -72,6 +123,10 @@ export function MealPlanDetailScreen() {
   const isApplied = currentPlan.apiStatus === 'APPLIED';
   const isSavedOrApplied =
     currentPlan.apiStatus === 'SAVED' || currentPlan.apiStatus === 'APPLIED';
+  const statusMeta = getPlanStatusMeta(currentPlan.apiStatus, theme);
+  const calorieProgress = targetCal > 0 ? activeDay.totalCalories / targetCal : 0;
+  const caloriePct = Math.round(calorieProgress * 100);
+  const isWithinBudget = activeDay.totalCostVnd <= currentPlan.goal.dailyBudgetVnd;
 
   const handleApplyToDiary = async () => {
     if (applying) return;
@@ -165,12 +220,33 @@ export function MealPlanDetailScreen() {
     : [];
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.canvasBase }]}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safe}>
       <StatusBar
         barStyle={theme.scheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.colors.canvasBase}
       />
-      <ScrollView contentContainerStyle={styles.content}>
+
+      <MealPlanHeader
+        title={currentPlan.title}
+        subtitle={
+          currentPlan.days.length > 1
+            ? `${currentPlan.days.length} ngày • Mục tiêu ${targetCal} kcal`
+            : `Mục tiêu ${targetCal} kcal`
+        }
+        onBack={() => navigation.goBack()}
+        rightSlot={
+          <View style={styles.statusBadge}>
+            <AppText variant="labelMd" color={statusMeta.color}>
+              {statusMeta.label}
+            </AppText>
+          </View>
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ── Day Selector (if 7 days) ────────────────────────────────── */}
         {currentPlan.days.length > 1 && (
           <ScrollView
@@ -178,211 +254,288 @@ export function MealPlanDetailScreen() {
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.daySelectorStrip}
           >
-            {currentPlan.days.map((day, idx) => (
-              <TouchableOpacity
-                key={day.dayIndex}
-                style={[
-                  styles.dayTab,
-                  selectedDayIndex === idx
-                    ? {
-                        backgroundColor: theme.colors.brandPrimary,
-                        borderColor: theme.colors.brandPrimary,
-                      }
-                    : {
-                        backgroundColor: theme.colors.surfaceHigh,
-                        borderColor: theme.colors.surfaceBorder,
-                      },
-                ]}
-                onPress={() => setSelectedDayIndex(idx)}
-              >
-                <AppText
-                  variant="bodySm"
-                  color={selectedDayIndex === idx ? theme.colors.onBrand : theme.colors.textPrimary}
+            {currentPlan.days.map((day, idx) => {
+              const isSelected = selectedDayIndex === idx;
+              return (
+                <TouchableOpacity
+                  key={day.dayIndex}
+                  activeOpacity={0.85}
+                  style={[styles.dayTab, isSelected && styles.dayTabActive]}
+                  onPress={() => setSelectedDayIndex(idx)}
+                  accessibilityRole="tab"
+                  accessibilityState={{ selected: isSelected }}
                 >
-                  {day.dayLabel}
-                </AppText>
-                <AppText
-                  variant="caption"
-                  color={selectedDayIndex === idx ? theme.colors.onBrand : theme.colors.textSecondary}
-                  style={selectedDayIndex === idx ? { opacity: 0.85 } : undefined}
-                >
-                  {day.totalCalories} kcal
-                </AppText>
-              </TouchableOpacity>
-            ))}
+                  <AppText
+                    variant="labelLg"
+                    color={isSelected ? theme.colors.onBrand : theme.colors.textPrimary}
+                  >
+                    {day.dayLabel}
+                  </AppText>
+                  <AppText
+                    variant="bodySm"
+                    color={isSelected ? theme.colors.onBrand : theme.colors.textSecondary}
+                    style={[styles.tabularNum, isSelected ? { opacity: 0.9 } : undefined]}
+                  >
+                    {day.totalCalories} kcal
+                  </AppText>
+                </TouchableOpacity>
+              );
+            })}
           </ScrollView>
         )}
 
-        {/* ── Medical Warning & Preference Match Banner (plan.yaml) ──── */}
-        {(currentPlan.medicalWarning || currentPlan.preferenceMatchScore !== undefined) && (
-          <AppCard
-            style={{
-              borderWidth: 1,
-              borderColor: currentPlan.medicalWarning
-                ? theme.colors.warning
-                : theme.colors.surfaceBorder,
-              gap: 6,
-            }}
-          >
-            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <AppText variant="labelMd" color={theme.colors.brandPrimary}>
-                {currentPlan.apiStatus === 'APPLIED'
-                  ? '● Đã áp dụng vào nhật ký'
-                  : currentPlan.apiStatus === 'SAVED'
-                  ? '● Đã lưu'
-                  : '● Bản nháp'}
+        {/* ── Medical Warning & Preference Match ──────────────────────── */}
+        {currentPlan.medicalWarning ? (
+          <AppAlert
+            variant="warning"
+            styleType="leftAccent"
+            title="Lưu ý sức khỏe"
+            message={currentPlan.medicalWarning}
+          />
+        ) : null}
+
+        {currentPlan.preferenceMatchScore !== undefined && (
+          <AppCard padding={12} style={styles.preferenceMatchCard}>
+            <View style={styles.preferenceMatchLeft}>
+              <SparklesIcon size={16} color={theme.colors.brandPrimary} />
+              <AppText variant="labelMd" color={theme.colors.textPrimary}>
+                Mức độ phù hợp sở thích cá nhân
               </AppText>
-              {currentPlan.preferenceMatchScore !== undefined && (
-                <AppText variant="caption" color={theme.colors.textSecondary}>
-                  Phù hợp sở thích: {Math.round(currentPlan.preferenceMatchScore * 100)}%
-                </AppText>
-              )}
             </View>
-            {currentPlan.medicalWarning ? (
-              <AppText variant="caption" color={theme.colors.warning}>
-                ⚠️ {currentPlan.medicalWarning}
-              </AppText>
-            ) : null}
+            <AppText
+              variant="labelLg"
+              color={theme.colors.brandPrimary}
+              style={styles.tabularNum}
+            >
+              {Math.round(currentPlan.preferenceMatchScore * 100)}%
+            </AppText>
           </AppCard>
         )}
 
         {/* ── Daily Summary Card ─────────────────────────────────────── */}
-        <AppCard style={styles.summaryCard}>
+        <AppCard style={styles.cardStack}>
           <View style={styles.summaryHeader}>
-            <View>
-              <AppText variant="headlineSm" color={theme.colors.textPrimary}>{activeDay.dayLabel}</AppText>
-              <AppText variant="caption" color={theme.colors.textSecondary}>
+            <View style={styles.flex}>
+              <AppText variant="headlineSm">{activeDay.dayLabel}</AppText>
+              <AppText
+                variant="bodySm"
+                color={theme.colors.textSecondary}
+                style={styles.tabularNum}
+              >
                 Mục tiêu: {targetCal} kcal • Ngân sách: {formatVnd(currentPlan.goal.dailyBudgetVnd)}
               </AppText>
             </View>
-            <View
-              style={[
-                styles.toleranceBadge,
-                {
-                  backgroundColor: isWithinTolerance
-                    ? theme.colors.brandSoftTint
-                    : 'rgba(239, 68, 68, 0.15)',
-                },
-              ]}
-            >
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                {isWithinTolerance ? (
-                  <CheckIcon size={12} color={theme.colors.brandPrimary} />
-                ) : null}
-                <AppText
-                  variant="caption"
-                  color={isWithinTolerance ? theme.colors.brandPrimary : theme.colors.statusDanger}
-                >
-                  {isWithinTolerance ? 'Chuẩn ±5%' : 'Chênh lệch'}
-                </AppText>
-              </View>
+            <View style={styles.statusBadge}>
+              {isWithinTolerance ? (
+                <CheckIcon size={13} color={theme.colors.brandPrimary} />
+              ) : (
+                <TriangleAlertIcon size={13} color={theme.colors.statusDanger} />
+              )}
+              <AppText
+                variant="labelMd"
+                color={isWithinTolerance ? theme.colors.brandPrimary : theme.colors.statusDanger}
+              >
+                {isWithinTolerance ? 'Chuẩn ±5%' : 'Chênh lệch'}
+              </AppText>
             </View>
           </View>
 
           <View style={styles.calorieRow}>
             <View style={styles.calorieItem}>
-              <AppText variant="caption" color={theme.colors.textSecondary}>Tổng Calo</AppText>
-              <AppText variant="headlineLg" color={theme.colors.brandPrimary}>
+              <AppText variant="bodySm" color={theme.colors.textSecondary}>
+                Tổng Calo
+              </AppText>
+              <AppText
+                variant="headlineLg"
+                color={theme.colors.brandPrimary}
+                style={styles.tabularNum}
+              >
                 {activeDay.totalCalories}
               </AppText>
-              <AppText variant="caption" color={theme.colors.textSecondary}>kcal</AppText>
+              <AppText variant="bodySm" color={theme.colors.textSecondary}>
+                kcal
+              </AppText>
             </View>
 
+            <View style={styles.calorieDivider} />
+
             <View style={styles.calorieItem}>
-              <AppText variant="caption" color={theme.colors.textSecondary}>Chi phí</AppText>
-              <AppText variant="headlineMd">
+              <AppText variant="bodySm" color={theme.colors.textSecondary}>
+                Chi phí ước tính
+              </AppText>
+              <AppText variant="headlineMd" style={styles.tabularNum}>
                 {formatVnd(activeDay.totalCostVnd)}
               </AppText>
-              <AppText variant="caption" color={theme.colors.brandPrimary}>
-                {activeDay.totalCostVnd <= currentPlan.goal.dailyBudgetVnd
-                  ? 'Trong ngân sách'
-                  : 'Vượt nhẹ'}
+              <AppText
+                variant="labelMd"
+                color={isWithinBudget ? theme.colors.quickScanner : theme.colors.statusWarning}
+              >
+                {isWithinBudget ? 'Trong ngân sách' : 'Vượt nhẹ'}
               </AppText>
             </View>
           </View>
 
-          <View style={styles.macroPills}>
-            <View style={[styles.macroPill, { backgroundColor: theme.scheme === 'dark' ? 'rgba(255, 107, 107, 0.15)' : 'rgba(239, 68, 68, 0.12)' }]}>
-              <AppText variant="caption" color={theme.colors.macroProtein}>
+          <View style={styles.progressBlock}>
+            <View style={styles.progressLabelRow}>
+              <AppText variant="bodySm" color={theme.colors.textSecondary}>
+                Đạt mục tiêu calo ngày
+              </AppText>
+              <AppText
+                variant="labelMd"
+                color={isWithinTolerance ? theme.colors.brandPrimary : theme.colors.statusWarning}
+                style={styles.tabularNum}
+              >
+                {caloriePct}%
+              </AppText>
+            </View>
+            <ProgressBar
+              value={calorieProgress}
+              color={isWithinTolerance ? theme.colors.brandPrimary : theme.colors.statusWarning}
+            />
+          </View>
+
+          <View style={styles.macroPillsRow}>
+            <View
+              style={[
+                styles.macroPill,
+                styles.flex,
+                { justifyContent: 'center' },
+              ]}
+            >
+              <LightningIcon size={12} color={theme.colors.macroProtein} />
+              <AppText
+                variant="labelMd"
+                color={theme.colors.macroProtein}
+                style={styles.tabularNum}
+              >
                 Đạm: {activeDay.totalProtein}g
               </AppText>
             </View>
-            <View style={[styles.macroPill, { backgroundColor: theme.scheme === 'dark' ? 'rgba(59, 130, 246, 0.15)' : 'rgba(37, 99, 235, 0.12)' }]}>
-              <AppText variant="caption" color={theme.colors.macroCarbs}>
+            <View
+              style={[
+                styles.macroPill,
+                styles.flex,
+                { justifyContent: 'center' },
+              ]}
+            >
+              <WheatIcon size={12} color={theme.colors.macroCarbs} />
+              <AppText
+                variant="labelMd"
+                color={theme.colors.macroCarbs}
+                style={styles.tabularNum}
+              >
                 Carb: {activeDay.totalCarbs}g
               </AppText>
             </View>
-            <View style={[styles.macroPill, { backgroundColor: theme.scheme === 'dark' ? 'rgba(251, 191, 36, 0.18)' : 'rgba(217, 119, 6, 0.15)' }]}>
-              <AppText variant="caption" color={theme.colors.macroFats}>
+            <View
+              style={[
+                styles.macroPill,
+                styles.flex,
+                { justifyContent: 'center' },
+              ]}
+            >
+              <DropletIcon size={12} color={theme.colors.macroFats} />
+              <AppText
+                variant="labelMd"
+                color={theme.colors.macroFats}
+                style={styles.tabularNum}
+              >
                 Béo: {activeDay.totalFat}g
               </AppText>
             </View>
           </View>
         </AppCard>
 
-        {/* ── 4 Meal Slots ───────────────────────────────────────────── */}
-        {activeDay.items.map((item) => {
-          const mealLabels: Record<string, string> = {
-            breakfast: 'Bữa sáng (25%)',
-            lunch: 'Bữa trưa (35%)',
-            dinner: 'Bữa tối (30%)',
-            snack: 'Bữa phụ (10%)',
-          };
-          return (
-            <AppCard key={item.id} style={styles.mealCard}>
-              <View style={styles.mealHeader}>
-                <AppText variant="caption" color={theme.colors.brandPrimary}>
-                  {mealLabels[item.meal] || item.meal}
+        {/* ── Meal Slots ─────────────────────────────────────────────── */}
+        {activeDay.items.map((item) => (
+          <AppCard key={item.id} style={styles.cardStack}>
+            <View style={styles.mealHeader}>
+              <View style={styles.mealSlotBadge}>
+                <AppText variant="labelMd" color={theme.colors.brandPrimary}>
+                  {MEAL_LABELS[item.meal] || item.meal}
                 </AppText>
-                <TouchableOpacity
-                  style={[
-                    styles.swapBtn,
-                    {
-                      borderColor: isApplied ? theme.colors.surfaceBorder : theme.colors.brandPrimary,
-                      backgroundColor: isApplied ? theme.colors.surfaceHigh : theme.colors.brandSoftTint,
-                      opacity: swappingItemId === item.id || isApplied ? 0.6 : 1,
-                    },
-                  ]}
-                  disabled={swappingItemId === item.id}
-                  onPress={() => void handleSwapPress(item)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Đổi món cho ${item.name}`}
-                >
-                  {swappingItemId === item.id ? (
-                    <ActivityIndicator size="small" color={theme.colors.brandPrimary} />
-                  ) : (
+              </View>
+
+              <TouchableOpacity
+                style={[
+                  styles.swapBtn,
+                  {
+                    borderColor: isApplied ? theme.colors.surfaceBorder : theme.colors.brandPrimary,
+                    opacity: swappingItemId === item.id || isApplied ? 0.6 : 1,
+                  },
+                ]}
+                disabled={swappingItemId === item.id}
+                onPress={() => void handleSwapPress(item)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel={`Đổi món cho ${item.name}`}
+              >
+                {swappingItemId === item.id ? (
+                  <ActivityIndicator size="small" color={theme.colors.brandPrimary} />
+                ) : (
+                  <>
+                    <RefreshCwIcon
+                      size={13}
+                      color={isApplied ? theme.colors.textSecondary : theme.colors.brandPrimary}
+                    />
                     <AppText
-                      variant="caption"
+                      variant="labelMd"
                       color={isApplied ? theme.colors.textSecondary : theme.colors.brandPrimary}
                     >
-                      ⇄ Đổi món
+                      Đổi món
                     </AppText>
-                  )}
-                </TouchableOpacity>
-              </View>
-
-              <View style={styles.foodInfo}>
-                <AppText variant="headlineSm">{item.name}</AppText>
-                <AppText variant="bodySm" color={theme.colors.textSecondary}>
-                  {item.grams}g • {item.calories} kcal • {formatVnd(item.estimatedPriceVnd)}
-                </AppText>
-              </View>
-
-              <View style={styles.foodMacros}>
-                <AppText variant="caption" color={theme.colors.textSecondary}>
-                  P: {item.protein}g • C: {item.carbs}g • F: {item.fat}g
-                </AppText>
-                {item.allergens.length > 0 && (
-                  <View style={styles.allergenTag}>
-                    <AppText variant="caption" color={theme.colors.calorieIn}>
-                      {item.allergens.join(', ')}
-                    </AppText>
-                  </View>
+                  </>
                 )}
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.foodInfo}>
+              <AppText variant="headlineSm">{item.name}</AppText>
+              <AppText
+                variant="bodySm"
+                color={theme.colors.textSecondary}
+                style={styles.tabularNum}
+              >
+                {item.grams}g • {item.calories} kcal • {formatVnd(item.estimatedPriceVnd)}
+              </AppText>
+            </View>
+
+            <View style={styles.foodMacrosRow}>
+              <View style={styles.foodMacroMeta}>
+                <AppText
+                  variant="bodySm"
+                  color={theme.colors.macroProtein}
+                  style={styles.tabularNum}
+                >
+                  Đạm {item.protein}g
+                </AppText>
+                <AppText
+                  variant="bodySm"
+                  color={theme.colors.macroCarbs}
+                  style={styles.tabularNum}
+                >
+                  Carb {item.carbs}g
+                </AppText>
+                <AppText
+                  variant="bodySm"
+                  color={theme.colors.macroFats}
+                  style={styles.tabularNum}
+                >
+                  Béo {item.fat}g
+                </AppText>
               </View>
-            </AppCard>
-          );
-        })}
+
+              {item.allergens.length > 0 && (
+                <View style={styles.allergenBadge}>
+                  <TriangleAlertIcon size={12} color={theme.colors.statusDanger} />
+                  <AppText variant="labelSm" color={theme.colors.statusDanger}>
+                    {item.allergens.join(', ')}
+                  </AppText>
+                </View>
+              )}
+            </View>
+          </AppCard>
+        ))}
 
         {/* ── Action Buttons ─────────────────────────────────────────── */}
         <View style={styles.actionSection}>
@@ -392,7 +545,7 @@ export function MealPlanDetailScreen() {
             disabled={isApplied}
             loading={applying}
             onPress={() => void handleApplyToDiary()}
-            accessibilityLabel="Áp dụng 4 món vào nhật ký dinh dưỡng"
+            accessibilityLabel="Áp dụng các món vào nhật ký dinh dưỡng"
           />
           {!isSavedOrApplied && (
             <AppButton
@@ -413,148 +566,78 @@ export function MealPlanDetailScreen() {
         onRequestClose={() => setSwappingItem(null)}
       >
         <View style={styles.modalBackdrop}>
-          <View style={[styles.modalSheet, { backgroundColor: theme.colors.surfaceMid }]}>
+          <View
+            style={[
+              styles.modalSheet,
+              { paddingBottom: Math.max(insets.bottom, 20) },
+            ]}
+          >
+            <View style={styles.modalHandle} />
             <View style={styles.modalHeader}>
-              <View>
+              <View style={styles.flex}>
                 <AppText variant="headlineSm">Đổi món tương đương</AppText>
-                <AppText variant="caption" color={theme.colors.textSecondary}>
+                <AppText
+                  variant="bodySm"
+                  color={theme.colors.textSecondary}
+                  style={styles.tabularNum}
+                >
                   Món hiện tại: {swappingItem?.name} ({swappingItem?.calories} kcal)
                 </AppText>
               </View>
-              <TouchableOpacity onPress={() => setSwappingItem(null)}>
-                <CloseXIcon size={20} color={theme.colors.textSecondary} />
+              <TouchableOpacity
+                onPress={() => setSwappingItem(null)}
+                style={styles.modalCloseBtn}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="Đóng"
+              >
+                <CloseXIcon size={18} color={theme.colors.textSecondary} />
               </TouchableOpacity>
             </View>
 
-            <ScrollView style={styles.candidateList}>
-              {swapCandidates.map((candidate) => (
-                <TouchableOpacity
-                  key={candidate.id}
-                  style={[styles.candidateItem, { borderColor: theme.colors.surfaceBorder }]}
-                  onPress={() => {
-                    if (swappingItem) {
-                      swapItem(selectedDayIndex, swappingItem.id, candidate.id);
-                      setSwappingItem(null);
-                    }
-                  }}
-                >
-                  <View style={styles.flex}>
-                    <AppText variant="bodyMd">{candidate.name}</AppText>
-                    <AppText variant="caption" color={theme.colors.textSecondary}>
-                      ~{Math.round(candidate.calories * (candidate.defaultGrams / 100))} kcal •{' '}
-                      {formatVnd(candidate.priceVnd)}
-                    </AppText>
-                  </View>
-                  <AppText variant="bodySm" color={theme.colors.brandPrimary}>
-                    Chọn
+            <ScrollView
+              style={styles.candidateList}
+              contentContainerStyle={styles.candidateListContent}
+              showsVerticalScrollIndicator={false}
+            >
+              {swapCandidates.length === 0 ? (
+                <AppCard level={2} style={styles.customEmptyCard}>
+                  <AppText variant="bodyMd" color={theme.colors.textSecondary} align="center">
+                    Không có món thay thế phù hợp với bộ lọc dị ứng hiện tại.
                   </AppText>
-                </TouchableOpacity>
-              ))}
+                </AppCard>
+              ) : (
+                swapCandidates.map((candidate) => (
+                  <TouchableOpacity
+                    key={candidate.id}
+                    activeOpacity={0.85}
+                    style={styles.candidateCard}
+                    onPress={() => {
+                      if (swappingItem) {
+                        swapItem(selectedDayIndex, swappingItem.id, candidate.id);
+                        setSwappingItem(null);
+                      }
+                    }}
+                  >
+                    <View style={styles.flex}>
+                      <AppText variant="labelLg">{candidate.name}</AppText>
+                      <AppText
+                        variant="bodySm"
+                        color={theme.colors.textSecondary}
+                        style={styles.tabularNum}
+                      >
+                        ~{Math.round(candidate.calories * (candidate.defaultGrams / 100))} kcal •{' '}
+                        {formatVnd(candidate.priceVnd)}
+                      </AppText>
+                    </View>
+                    <ChevronRightIcon size={18} color={theme.colors.brandPrimary} />
+                  </TouchableOpacity>
+                ))
+              )}
             </ScrollView>
           </View>
         </View>
       </Modal>
     </SafeAreaView>
   );
-}
-
-function createStyles(theme: ThemeContextValue) {
-  const { colors: c } = theme;
-
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.canvasBase },
-    content: { padding: 16, gap: 14, paddingBottom: 40 },
-    emptyContainer: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 16 },
-    daySelectorStrip: { flexDirection: 'row', gap: 8, paddingBottom: 4 },
-    dayTab: {
-      paddingHorizontal: 16,
-      paddingVertical: 10,
-      borderRadius: 14,
-      borderWidth: 1,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceHigh,
-      alignItems: 'center',
-      gap: 2,
-    },
-    summaryCard: { gap: 12 },
-    summaryHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'flex-start',
-    },
-    toleranceBadge: {
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 8,
-    },
-    calorieRow: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-      paddingVertical: 8,
-      borderTopWidth: 1,
-      borderBottomWidth: 1,
-      borderColor: c.surfaceBorder,
-    },
-    calorieItem: { alignItems: 'center' },
-    macroPills: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-    },
-    macroPill: {
-      paddingHorizontal: 12,
-      paddingVertical: 6,
-      borderRadius: 12,
-    },
-    mealCard: { gap: 8 },
-    mealHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    swapBtn: {
-      paddingHorizontal: 8,
-      paddingVertical: 4,
-      borderRadius: 8,
-      borderWidth: 1,
-    },
-    foodInfo: { gap: 4 },
-    foodMacros: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'center',
-    },
-    allergenTag: {
-      backgroundColor: theme.scheme === 'dark' ? 'rgba(255, 107, 107, 0.15)' : 'rgba(239, 68, 68, 0.12)',
-      paddingHorizontal: 6,
-      paddingVertical: 2,
-      borderRadius: 4,
-    },
-    actionSection: { gap: 10, marginTop: 8 },
-    flex: { flex: 1 },
-    modalBackdrop: {
-      flex: 1,
-      backgroundColor: c.overlay,
-      justifyContent: 'flex-end',
-    },
-    modalSheet: {
-      borderTopLeftRadius: 24,
-      borderTopRightRadius: 24,
-      padding: 20,
-      maxHeight: '65%',
-      gap: 16,
-    },
-    modalHeader: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      alignItems: 'flex-start',
-    },
-    candidateList: { maxHeight: 350 },
-    candidateItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: 12,
-      borderBottomWidth: 1,
-    },
-  });
 }

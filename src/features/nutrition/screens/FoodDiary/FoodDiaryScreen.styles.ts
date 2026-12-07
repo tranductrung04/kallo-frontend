@@ -129,14 +129,12 @@ export function createStyles(theme: ThemeContextValue | { colors: ColorTokens })
       paddingHorizontal: 12,
       paddingVertical: 5.5,
       borderRadius: 14,
-      backgroundColor: c.surfaceHigh,
       borderWidth: 1,
       borderColor: c.surfaceBorder,
       alignItems: 'center',
       justifyContent: 'center',
     },
     timePillCurrent: {
-      backgroundColor: c.brandSoftTint,
       borderColor: c.brandSecondary,
     },
     timeText: {

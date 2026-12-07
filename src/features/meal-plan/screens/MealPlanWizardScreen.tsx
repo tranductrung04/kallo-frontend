@@ -1,27 +1,44 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Image,
-  SafeAreaView,
   ScrollView,
   StatusBar,
-  StyleSheet,
   TouchableOpacity,
   View,
 } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useNavigation } from '@react-navigation/native';
 import { images } from '@/assets/images';
-import { AppButton, AppCard, AppSwitch, AppText, useAlert } from '@/components/common';
-import { CloseXIcon, PlusIcon } from '@/components/icons';
+import {
+  AppAlert,
+  AppButton,
+  AppCard,
+  AppSwitch,
+  AppText,
+  useAlert,
+} from '@/components/common';
+import {
+  CalendarIcon,
+  CheckIcon,
+  ClockIcon,
+  CloseXIcon,
+  DropletIcon,
+  LightningIcon,
+  MinusIcon,
+  PlusIcon,
+  WheatIcon,
+} from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { getApiErrorCode, getApiErrorMessage } from '@/services/api/apiUtils';
 import { getUserAllergies } from '@/features/profile/api';
-import { useTheme, type ThemeContextValue } from '@/theme';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';
+import { MealPlanHeader } from '../components';
 import { useMealPlan } from '../MealPlanProvider';
 import { formatVnd } from '../utils';
+import { useMealPlanStyles } from './mealPlanStyles';
 
 type NavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -37,9 +54,14 @@ const COMMON_ALLERGENS = [
 
 const BUDGET_OPTIONS = [50000, 80000, 100000, 150000, 200000];
 
+const STEP_ITEMS: { step: 1 | 2 | 3; label: string }[] = [
+  { step: 1, label: 'Mục tiêu' },
+  { step: 2, label: 'Ngân sách' },
+  { step: 3, label: 'Dị ứng & AI' },
+];
+
 export function MealPlanWizardScreen() {
-  const theme = useTheme();
-  const styles = useMemo(() => createStyles(theme), [theme]);
+  const { theme, styles } = useMealPlanStyles();
   const navigation = useNavigation<NavigationProp>();
   const { showAlert } = useAlert();
   const { state: nutritionState } = useNutrition();
@@ -74,11 +96,11 @@ export function MealPlanWizardScreen() {
     );
   };
 
-  const handleCreatePlan = async () => {
-    const proteinTarget = Math.round((targetCalories * 0.25) / 4);
-    const carbsTarget = Math.round((targetCalories * 0.5) / 4);
-    const fatTarget = Math.round((targetCalories * 0.25) / 9);
+  const proteinTarget = Math.round((targetCalories * 0.25) / 4);
+  const carbsTarget = Math.round((targetCalories * 0.5) / 4);
+  const fatTarget = Math.round((targetCalories * 0.25) / 9);
 
+  const handleCreatePlan = async () => {
     try {
       await generatePlan({
         durationDays,
@@ -114,49 +136,83 @@ export function MealPlanWizardScreen() {
 
       showAlert({
         title: 'Không thể tạo thực đơn',
-        message: getApiErrorMessage(err, 'Không đủ món ăn phù hợp với ràng buộc hiện tại. Hãy thử điều chỉnh ngân sách hoặc mức calo.'),
+        message: getApiErrorMessage(
+          err,
+          'Không đủ món ăn phù hợp với ràng buộc hiện tại. Hãy thử điều chỉnh ngân sách hoặc mức calo.'
+        ),
         variant: 'error',
       });
     }
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: theme.colors.canvasBase }]}>
+    <SafeAreaView edges={['bottom', 'left', 'right']} style={styles.safe}>
       <StatusBar
         barStyle={theme.scheme === 'dark' ? 'light-content' : 'dark-content'}
         backgroundColor={theme.colors.canvasBase}
       />
-      <ScrollView contentContainerStyle={styles.content}>
+
+      <MealPlanHeader
+        title="Tạo thực đơn AI"
+        onBack={() => navigation.goBack()}
+        rightSlot={
+          <View style={styles.statusBadge}>
+            <AppText
+              variant="labelMd"
+              color={theme.colors.brandPrimary}
+              style={styles.tabularNum}
+            >
+              Bước {step}/3
+            </AppText>
+          </View>
+        }
+      />
+
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* ── Step Progress Indicator ─────────────────────────────────── */}
-        <View style={styles.stepIndicator}>
-          {[1, 2, 3].map((s) => (
-            <View key={s} style={styles.stepItem}>
-              <View
-                style={[
-                  styles.stepDot,
-                  {
-                    backgroundColor:
-                      s <= step ? theme.colors.brandPrimary : theme.colors.surfaceHigh,
-                    borderColor:
-                      s <= step ? theme.colors.brandPrimary : theme.colors.surfaceBorder,
-                  },
-                ]}
-              >
-                <AppText
-                  variant="caption"
-                  color={s <= step ? theme.colors.onBrand : theme.colors.textSecondary}
-                >
-                  {s}
-                </AppText>
-              </View>
-              <AppText
-                variant="caption"
-                color={s === step ? theme.colors.brandPrimary : theme.colors.textSecondary}
-              >
-                {s === 1 ? 'Mục tiêu' : s === 2 ? 'Ngân sách' : 'Dị ứng & AI'}
-              </AppText>
-            </View>
-          ))}
+        <View style={styles.stepIndicatorRow}>
+          {STEP_ITEMS.map((item, index) => {
+            const isCompleted = item.step < step;
+            const isCurrent = item.step === step;
+            const isActive = isCompleted || isCurrent;
+            return (
+              <React.Fragment key={item.step}>
+                <View style={styles.stepItem}>
+                  <View style={[styles.stepDot, isActive && styles.stepDotActive]}>
+                    {isCompleted ? (
+                      <CheckIcon size={14} color={theme.colors.onBrand} strokeWidth={2.6} />
+                    ) : (
+                      <AppText
+                        variant="labelMd"
+                        color={isActive ? theme.colors.onBrand : theme.colors.textSecondary}
+                        style={styles.tabularNum}
+                      >
+                        {item.step}
+                      </AppText>
+                    )}
+                  </View>
+                  <AppText
+                    variant="labelMd"
+                    color={isActive ? theme.colors.brandPrimary : theme.colors.textSecondary}
+                  >
+                    {item.label}
+                  </AppText>
+                </View>
+
+                {index < STEP_ITEMS.length - 1 && (
+                  <View
+                    style={[
+                      styles.stepConnector,
+                      item.step < step && styles.stepConnectorActive,
+                    ]}
+                  />
+                )}
+              </React.Fragment>
+            );
+          })}
         </View>
 
         {/* ── Step 1: Duration & Calories Target ──────────────────────── */}
@@ -175,100 +231,162 @@ export function MealPlanWizardScreen() {
               Chọn chu kỳ thực đơn và kiểm tra mức Calo khuyến nghị cho bạn
             </AppText>
 
-            <AppCard style={styles.card}>
+            <AppCard style={styles.cardStack}>
               <AppText variant="headlineSm">Thời gian áp dụng</AppText>
               <View style={styles.durationRow}>
                 <TouchableOpacity
+                  activeOpacity={0.85}
                   style={[
                     styles.durationOption,
-                    durationDays === 1
-                      ? {
-                          borderColor: theme.colors.brandPrimary,
-                          backgroundColor: theme.colors.brandSoftTint,
-                        }
-                      : {
-                          borderColor: theme.colors.surfaceBorder,
-                          backgroundColor: theme.colors.surfaceMid,
-                        },
+                    durationDays === 1 && styles.durationOptionSelected,
                   ]}
                   onPress={() => setDurationDays(1)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: durationDays === 1 }}
                 >
+                  <ClockIcon
+                    size={20}
+                    color={
+                      durationDays === 1 ? theme.colors.brandPrimary : theme.colors.textSecondary
+                    }
+                  />
                   <AppText
                     variant="headlineSm"
                     align="center"
-                    color={durationDays === 1 ? theme.colors.brandPrimary : theme.colors.textPrimary}
+                    color={
+                      durationDays === 1 ? theme.colors.brandPrimary : theme.colors.textPrimary
+                    }
                   >
                     1 Ngày
                   </AppText>
-                  <AppText variant="caption" color={theme.colors.textSecondary} align="center">
+                  <AppText variant="bodySm" color={theme.colors.textSecondary} align="center">
                     Thử nghiệm linh hoạt
                   </AppText>
                 </TouchableOpacity>
 
                 <TouchableOpacity
+                  activeOpacity={0.85}
                   style={[
                     styles.durationOption,
-                    durationDays === 7
-                      ? {
-                          borderColor: theme.colors.brandPrimary,
-                          backgroundColor: theme.colors.brandSoftTint,
-                        }
-                      : {
-                          borderColor: theme.colors.surfaceBorder,
-                          backgroundColor: theme.colors.surfaceMid,
-                        },
+                    durationDays === 7 && styles.durationOptionSelected,
                   ]}
                   onPress={() => setDurationDays(7)}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: durationDays === 7 }}
                 >
+                  <CalendarIcon
+                    size={20}
+                    color={
+                      durationDays === 7 ? theme.colors.brandPrimary : theme.colors.textSecondary
+                    }
+                  />
                   <AppText
                     variant="headlineSm"
                     align="center"
-                    color={durationDays === 7 ? theme.colors.brandPrimary : theme.colors.textPrimary}
+                    color={
+                      durationDays === 7 ? theme.colors.brandPrimary : theme.colors.textPrimary
+                    }
                   >
                     7 Ngày
                   </AppText>
-                  <AppText variant="caption" color={theme.colors.textSecondary} align="center">
+                  <AppText variant="bodySm" color={theme.colors.textSecondary} align="center">
                     Kế hoạch trọn tuần
                   </AppText>
                 </TouchableOpacity>
               </View>
             </AppCard>
 
-            <AppCard style={styles.card}>
+            <AppCard style={styles.cardStack}>
               <AppText variant="headlineSm">Calo mục tiêu mỗi ngày</AppText>
               <View style={styles.calorieAdjuster}>
                 <TouchableOpacity
-                  style={[
-                    styles.adjustBtn,
-                    {
-                      backgroundColor: theme.colors.surfaceHigh,
-                      borderColor: theme.colors.surfaceBorder,
-                    },
-                  ]}
+                  activeOpacity={0.85}
+                  style={styles.adjustBtn}
                   onPress={() => setTargetCalories((c) => Math.max(1200, c - 100))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Giảm 100 kcal"
                 >
-                  <AppText variant="headlineMd">-</AppText>
+                  <MinusIcon size={18} color={theme.colors.textPrimary} />
                 </TouchableOpacity>
+
                 <View style={styles.calorieDisplay}>
-                  <AppText variant="headlineLg" color={theme.colors.brandPrimary}>
+                  <AppText
+                    variant="headlineLg"
+                    color={theme.colors.brandPrimary}
+                    style={styles.tabularNum}
+                  >
                     {targetCalories}
                   </AppText>
-                  <AppText variant="caption" color={theme.colors.textSecondary}>
+                  <AppText variant="bodySm" color={theme.colors.textSecondary}>
                     kcal / ngày
                   </AppText>
                 </View>
+
                 <TouchableOpacity
-                  style={[
-                    styles.adjustBtn,
-                    {
-                      backgroundColor: theme.colors.surfaceHigh,
-                      borderColor: theme.colors.surfaceBorder,
-                    },
-                  ]}
+                  activeOpacity={0.85}
+                  style={styles.adjustBtn}
                   onPress={() => setTargetCalories((c) => Math.min(4000, c + 100))}
+                  accessibilityRole="button"
+                  accessibilityLabel="Tăng 100 kcal"
                 >
-                  <AppText variant="headlineMd">+</AppText>
+                  <PlusIcon size={18} color={theme.colors.textPrimary} />
                 </TouchableOpacity>
+              </View>
+
+              <View style={styles.nestedWell}>
+                <AppText variant="labelMd" color={theme.colors.textSecondary}>
+                  Phân bổ đa lượng ước tính (25% Đạm / 50% Carb / 25% Béo)
+                </AppText>
+                <View style={styles.macroPillsRow}>
+                  <View
+                    style={[
+                      styles.macroPill,
+                      styles.flex,
+                      { justifyContent: 'center' },
+                    ]}
+                  >
+                    <LightningIcon size={12} color={theme.colors.macroProtein} />
+                    <AppText
+                      variant="labelMd"
+                      color={theme.colors.macroProtein}
+                      style={styles.tabularNum}
+                    >
+                      Đạm {proteinTarget}g
+                    </AppText>
+                  </View>
+                  <View
+                    style={[
+                      styles.macroPill,
+                      styles.flex,
+                      { justifyContent: 'center' },
+                    ]}
+                  >
+                    <WheatIcon size={12} color={theme.colors.macroCarbs} />
+                    <AppText
+                      variant="labelMd"
+                      color={theme.colors.macroCarbs}
+                      style={styles.tabularNum}
+                    >
+                      Carb {carbsTarget}g
+                    </AppText>
+                  </View>
+                  <View
+                    style={[
+                      styles.macroPill,
+                      styles.flex,
+                      { justifyContent: 'center' },
+                    ]}
+                  >
+                    <DropletIcon size={12} color={theme.colors.macroFats} />
+                    <AppText
+                      variant="labelMd"
+                      color={theme.colors.macroFats}
+                      style={styles.tabularNum}
+                    >
+                      Béo {fatTarget}g
+                    </AppText>
+                  </View>
+                </View>
               </View>
             </AppCard>
 
@@ -296,38 +414,39 @@ export function MealPlanWizardScreen() {
               AI sẽ tối ưu hóa các nguyên liệu món Việt trong mức chi phí này
             </AppText>
 
-            <AppCard style={styles.card}>
+            <AppCard style={styles.cardStack}>
               <AppText variant="headlineSm">Mức ngân sách lựa chọn</AppText>
-              <AppText variant="headlineLg" color={theme.colors.brandPrimary} align="center">
+              <AppText
+                variant="headlineLg"
+                color={theme.colors.brandPrimary}
+                align="center"
+                style={styles.tabularNum}
+              >
                 {formatVnd(dailyBudgetVnd)} / ngày
               </AppText>
 
               <View style={styles.chipsWrap}>
-                {BUDGET_OPTIONS.map((val) => (
-                  <TouchableOpacity
-                    key={val}
-                    style={[
-                      styles.chip,
-                      dailyBudgetVnd === val
-                        ? {
-                            backgroundColor: theme.colors.brandPrimary,
-                            borderColor: theme.colors.brandPrimary,
-                          }
-                        : {
-                            backgroundColor: theme.colors.surfaceHigh,
-                            borderColor: theme.colors.surfaceBorder,
-                          },
-                    ]}
-                    onPress={() => setDailyBudgetVnd(val)}
-                  >
-                    <AppText
-                      variant="bodySm"
-                      color={dailyBudgetVnd === val ? theme.colors.onBrand : theme.colors.textPrimary}
+                {BUDGET_OPTIONS.map((val) => {
+                  const isSelected = dailyBudgetVnd === val;
+                  return (
+                    <TouchableOpacity
+                      key={val}
+                      activeOpacity={0.85}
+                      style={[styles.chip, isSelected && styles.chipSelected]}
+                      onPress={() => setDailyBudgetVnd(val)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
                     >
-                      {formatVnd(val)}
-                    </AppText>
-                  </TouchableOpacity>
-                ))}
+                      <AppText
+                        variant="labelMd"
+                        color={isSelected ? theme.colors.brandPrimary : theme.colors.textPrimary}
+                        style={styles.tabularNum}
+                      >
+                        {formatVnd(val)}
+                      </AppText>
+                    </TouchableOpacity>
+                  );
+                })}
               </View>
             </AppCard>
 
@@ -361,45 +480,40 @@ export function MealPlanWizardScreen() {
               Bước 3: Dị ứng & Kiêng kỵ
             </AppText>
             <AppText variant="bodyMd" color={theme.colors.textSecondary} align="center">
-              Lọc cứng tuyệt đối các thành phần bạn không ăn được (FR-PLAN-05)
+              Lọc cứng tuyệt đối các thành phần bạn không ăn được
             </AppText>
 
-            <AppCard style={styles.card}>
+            {profileAllergies.length > 0 && (
+              <AppAlert
+                variant="info"
+                styleType="leftAccent"
+                title="Từ hồ sơ sức khỏe (tự động lọc)"
+                message={profileAllergies.join(', ')}
+              />
+            )}
+
+            <AppCard style={styles.cardStack}>
               <AppText variant="headlineSm">Chọn thành phần kiêng kỵ</AppText>
-              {profileAllergies.length > 0 && (
-                <AppText variant="caption" color={theme.colors.brandPrimary}>
-                  Từ hồ sơ sức khỏe (tự động lọc): {profileAllergies.join(', ')}
-                </AppText>
-              )}
               <View style={styles.chipsWrap}>
                 {COMMON_ALLERGENS.map((allergen) => {
                   const isSelected = excludedAllergens.includes(allergen);
                   return (
                     <TouchableOpacity
                       key={allergen}
-                      style={[
-                        styles.chip,
-                        { flexDirection: 'row', alignItems: 'center', gap: 6 },
-                        isSelected
-                          ? {
-                              backgroundColor: theme.colors.calorieIn,
-                              borderColor: theme.colors.calorieIn,
-                            }
-                          : {
-                              backgroundColor: theme.colors.surfaceHigh,
-                              borderColor: theme.colors.surfaceBorder,
-                            },
-                      ]}
+                      activeOpacity={0.85}
+                      style={[styles.chip, isSelected && styles.chipDangerSelected]}
                       onPress={() => toggleAllergen(allergen)}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: isSelected }}
                     >
                       {isSelected ? (
-                        <CloseXIcon size={12} color={theme.colors.onBrand} strokeWidth={2.4} />
+                        <CloseXIcon size={12} color={theme.colors.statusDanger} strokeWidth={2.4} />
                       ) : (
                         <PlusIcon size={12} color={theme.colors.textPrimary} strokeWidth={2.4} />
                       )}
                       <AppText
-                        variant="bodySm"
-                        color={isSelected ? theme.colors.onBrand : theme.colors.textPrimary}
+                        variant="labelMd"
+                        color={isSelected ? theme.colors.statusDanger : theme.colors.textPrimary}
                       >
                         {allergen}
                       </AppText>
@@ -409,36 +523,78 @@ export function MealPlanWizardScreen() {
               </View>
             </AppCard>
 
-            <AppCard style={styles.card}>
-              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
-                <View style={{ flex: 1 }}>
+            <AppCard>
+              <View style={styles.switchRow}>
+                <View style={styles.flex}>
                   <AppText variant="labelLg">Bao gồm món ăn tự tạo</AppText>
-                  <AppText variant="caption" color={theme.colors.textSecondary}>
-                    Cho phép AI chọn cả các món Custom/Recipe của riêng bạn
+                  <AppText variant="bodySm" color={theme.colors.textSecondary}>
+                    Cho phép AI chọn cả các món ăn hoặc công thức của riêng bạn
                   </AppText>
                 </View>
                 <AppSwitch value={includeCustomFoods} onValueChange={setIncludeCustomFoods} />
               </View>
             </AppCard>
 
-            <AppCard style={styles.card}>
+            <AppCard style={styles.cardStack}>
               <AppText variant="headlineSm">Tóm tắt yêu cầu AI</AppText>
               <View style={styles.summaryList}>
-                <AppText variant="bodySm">
-                  • Chu kỳ: <AppText variant="headlineSm">{durationDays} ngày</AppText>
-                </AppText>
-                <AppText variant="bodySm">
-                  • Mục tiêu: <AppText variant="headlineSm">{targetCalories} kcal / ngày</AppText>
-                </AppText>
-                <AppText variant="bodySm">
-                  • Ngân sách: <AppText variant="headlineSm">{formatVnd(dailyBudgetVnd)} / ngày</AppText>
-                </AppText>
-                <AppText variant="bodySm">
-                  • Dị ứng loại trừ:{' '}
-                  <AppText variant="headlineSm">
+                <View style={styles.summaryRow}>
+                  <AppText variant="bodyMd" color={theme.colors.textSecondary}>
+                    Chu kỳ
+                  </AppText>
+                  <AppText variant="labelLg" style={styles.tabularNum}>
+                    {durationDays} ngày
+                  </AppText>
+                </View>
+
+                <View style={styles.summaryRow}>
+                  <AppText variant="bodyMd" color={theme.colors.textSecondary}>
+                    Mục tiêu
+                  </AppText>
+                  <AppText
+                    variant="labelLg"
+                    color={theme.colors.brandPrimary}
+                    style={styles.tabularNum}
+                  >
+                    {targetCalories} kcal / ngày
+                  </AppText>
+                </View>
+
+                <View style={styles.summaryRow}>
+                  <AppText variant="bodyMd" color={theme.colors.textSecondary}>
+                    Ngân sách
+                  </AppText>
+                  <AppText variant="labelLg" style={styles.tabularNum}>
+                    {formatVnd(dailyBudgetVnd)} / ngày
+                  </AppText>
+                </View>
+
+                <View style={styles.summaryRow}>
+                  <AppText variant="bodyMd" color={theme.colors.textSecondary}>
+                    Món ăn tự tạo
+                  </AppText>
+                  <AppText variant="labelLg">
+                    {includeCustomFoods ? 'Bao gồm' : 'Không'}
+                  </AppText>
+                </View>
+
+                <View style={[styles.summaryRow, styles.summaryRowLast]}>
+                  <AppText variant="bodyMd" color={theme.colors.textSecondary}>
+                    Dị ứng loại trừ
+                  </AppText>
+                  <AppText
+                    variant="labelLg"
+                    color={
+                      excludedAllergens.length > 0
+                        ? theme.colors.statusDanger
+                        : theme.colors.textPrimary
+                    }
+                    align="right"
+                    style={styles.flex}
+                  >
                     {excludedAllergens.length > 0 ? excludedAllergens.join(', ') : 'Không có'}
                   </AppText>
-                </AppText>
+                </View>
               </View>
             </AppCard>
 
@@ -460,116 +616,16 @@ export function MealPlanWizardScreen() {
             </View>
 
             {isGenerating && (
-              <View style={styles.loadingBox}>
+              <AppCard level={2} style={styles.loadingCard}>
                 <ActivityIndicator size="large" color={theme.colors.brandPrimary} />
-                <AppText variant="bodySm" color={theme.colors.brandPrimary}>
+                <AppText variant="labelMd" color={theme.colors.brandPrimary} align="center">
                   Đang cân bằng Calo & Macro theo chuẩn món Việt...
                 </AppText>
-              </View>
+              </AppCard>
             )}
           </View>
         )}
       </ScrollView>
     </SafeAreaView>
   );
-}
-
-function createStyles(theme: ThemeContextValue) {
-  const { colors: c } = theme;
-
-  return StyleSheet.create({
-    safe: { flex: 1, backgroundColor: c.canvasBase },
-    content: { padding: 16, gap: 16, paddingBottom: 40 },
-    stepIndicator: {
-      flexDirection: 'row',
-      justifyContent: 'space-around',
-      paddingVertical: 8,
-    },
-    stepItem: {
-      alignItems: 'center',
-      gap: 4,
-    },
-    stepDot: {
-      width: 26,
-      height: 26,
-      borderRadius: 13,
-      borderWidth: 1,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceHigh,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    stepContainer: {
-      gap: 16,
-    },
-    stepImage: {
-      width: '100%',
-      height: 140,
-      alignSelf: 'center',
-    },
-    card: {
-      gap: 12,
-    },
-    durationRow: {
-      flexDirection: 'row',
-      gap: 12,
-    },
-    durationOption: {
-      flex: 1,
-      padding: 16,
-      borderRadius: 12,
-      borderWidth: 1.5,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceMid,
-      alignItems: 'center',
-      gap: 4,
-    },
-    calorieAdjuster: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      paddingVertical: 8,
-    },
-    adjustBtn: {
-      width: 44,
-      height: 44,
-      borderRadius: 22,
-      borderWidth: 1,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceHigh,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    calorieDisplay: {
-      alignItems: 'center',
-    },
-    chipsWrap: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
-    chip: {
-      paddingHorizontal: 14,
-      paddingVertical: 8,
-      borderRadius: 20,
-      borderWidth: 1,
-      borderColor: c.surfaceBorder,
-      backgroundColor: c.surfaceHigh,
-    },
-    summaryList: {
-      gap: 6,
-    },
-    btnRow: {
-      flexDirection: 'row',
-      gap: 12,
-    },
-    btnFlex: {
-      flex: 1,
-    },
-    loadingBox: {
-      alignItems: 'center',
-      gap: 8,
-      marginTop: 8,
-    },
-  });
 }
