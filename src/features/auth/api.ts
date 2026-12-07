@@ -263,4 +263,4 @@ export {
   saveHealthProfile,
   type HealthProfile,
   type HealthProfileResponse,
-} from '@/features/health-profile/api';
+} from '@/features/profile/api';

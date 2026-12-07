@@ -72,7 +72,7 @@ import {
 import { useActivity } from "@/features/activity";
 import { useOfflineSync } from "@/services/offline";
 import { bmiCategory } from "@/features/profile/utils/calculations";
-import { computeWeightJourneyProgress } from "@/features/health-profile/utils/journeyProgress";
+import { computeWeightJourneyProgress } from "@/features/profile/utils/journeyProgress";
 import {
   saveHealthProfile,
   getHealthProfile,
@@ -82,7 +82,7 @@ import {
   updateUserChronicConditions,
   getUserAllergies,
   updateUserAllergies,
-} from "@/features/health-profile/api";
+} from "@/features/profile/api";
 import { getIngredientsApi } from "@/features/nutrition/foodApi";
 import type { IngredientResponse } from "@/features/nutrition/foodTypes";
 import {
@@ -99,7 +99,7 @@ import {
   type UserChronicConditionResponse,
   type UserAllergyResponse,
   type ActivityLevel,
-} from "@/features/health-profile/types";
+} from "@/features/profile/types";
 
 const APP_VERSION =
   (require("../../../../app.json") as { expo?: { version?: string } })?.expo
@@ -1182,15 +1182,6 @@ export function AccountProfileScreen({ navigation }: Props) {
             >
               {journeyInfo.subtitle}
             </AppText>
-            {profileData?.rateClamped ? (
-              <AppText
-                variant="caption"
-                color={theme.colors.macroFats}
-                align="center"
-              >
-                Tốc độ đã được giới hạn an toàn theo cân nặng hiện tại.
-              </AppText>
-            ) : null}
 
             {/* Visual Weight Slider Bar */}
             {journeyInfo.showTrack ? (

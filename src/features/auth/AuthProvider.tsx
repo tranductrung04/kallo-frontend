@@ -11,7 +11,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getAccessToken } from "@/services/api/tokenStorage";
 import { registerSessionExpiredHandler } from "@/services/api/client";
 import { clearSessionStorageArtifacts } from "@/services/storage/userStorage";
-import { clearHealthProfileDraftStores } from "@/features/health-profile/hooks/useHealthProfileDraft";
+import { clearHealthProfileDraftStores } from "@/features/profile/hooks/useHealthProfileDraft";
 import {
   APP_DATA_MODE,
   IS_DEMO_MODE,
@@ -33,7 +33,7 @@ import {
   type HealthProfile,
   type UserProfileResponse,
 } from "./api";
-import { getHealthProfile } from "@/features/health-profile/api";
+import { getHealthProfile } from "@/features/profile/api";
 
 type AuthStatus =
   | "loading"

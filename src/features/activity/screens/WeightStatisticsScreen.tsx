@@ -30,7 +30,7 @@ import { images } from '@/assets/images';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { formatNumber, todayKey } from '@/features/nutrition/utils';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
-import { getHealthProfile, type HealthProfileResponse } from '@/features/health-profile/api';
+import { getHealthProfile, type HealthProfileResponse } from '@/features/profile/api';
 import { useActivity } from '../ActivityProvider';
 import { StepConnectModal } from '../components/StepConnectModal';
 import { ShareJourneyModal } from '../components/ShareJourneyModal';

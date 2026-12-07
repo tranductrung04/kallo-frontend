@@ -16,7 +16,7 @@ import { AppButton, AppCard, AppSwitch, AppText, useAlert } from '@/components/c
 import { CloseXIcon, PlusIcon } from '@/components/icons';
 import type { RootStackParamList } from '@/navigation/types';
 import { getApiErrorCode, getApiErrorMessage } from '@/services/api/apiUtils';
-import { getUserAllergies } from '@/features/health-profile/api';
+import { getUserAllergies } from '@/features/profile/api';
 import { useTheme, type ThemeContextValue } from '@/theme';
 import { useNutrition } from '@/features/nutrition/NutritionProvider';
 import { todayKey } from '@/features/nutrition/utils';

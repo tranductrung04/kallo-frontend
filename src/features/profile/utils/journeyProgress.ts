@@ -44,7 +44,7 @@ function isPositiveFinite(value: number | null | undefined): value is number {
 export function computeWeightJourneyProgress(
   input: WeightJourneyInput
 ): WeightJourneyState {
-  const { goalType, weeklyRateKg } = input;
+  const { goalType } = input;
   const currentWeightKg = isPositiveFinite(input.currentWeightKg)
     ? input.currentWeightKg
     : null;
@@ -132,11 +132,6 @@ export function computeWeightJourneyProgress(
     : currentWeightKg - start;
   const achieved = Number(rawAchieved.toFixed(1));
 
-  const rateText =
-    weeklyRateKg != null && Number.isFinite(weeklyRateKg) && weeklyRateKg > 0
-      ? ` • Tốc độ ${Number(weeklyRateKg.toFixed(2))} kg/tuần`
-      : '';
-
   const baseTitle = isLose
     ? `Mục tiêu giảm còn ${formatWeightKg(targetWeightKg)}`
     : `Mục tiêu tăng lên ${formatWeightKg(targetWeightKg)}`;
@@ -186,8 +181,8 @@ export function computeWeightJourneyProgress(
     return {
       title: baseTitle,
       subtitle: isLose
-        ? `Cần giảm ${displayRemaining} kg để về lại mức mục tiêu${rateText}`
-        : `Cần tăng ${displayRemaining} kg để đạt mức mục tiêu${rateText}`,
+        ? `Cần giảm ${displayRemaining} kg để về lại mức mục tiêu`
+        : `Cần tăng ${displayRemaining} kg để đạt mức mục tiêu`,
       fillPct: 0,
       dotPct: 0,
       showTrack: true,
@@ -204,8 +199,8 @@ export function computeWeightJourneyProgress(
     return {
       title: baseTitle,
       subtitle: isLose
-        ? `Tăng +${regressed} kg so với lúc bắt đầu • Còn ${displayRemaining} kg${rateText}`
-        : `Giảm ${regressed} kg so với lúc bắt đầu • Còn ${displayRemaining} kg${rateText}`,
+        ? `Tăng +${regressed} kg so với lúc bắt đầu • Còn ${displayRemaining} kg`
+        : `Giảm ${regressed} kg so với lúc bắt đầu • Còn ${displayRemaining} kg`,
       fillPct: 0,
       dotPct: 0,
       showTrack: true,
@@ -220,7 +215,7 @@ export function computeWeightJourneyProgress(
   if (Math.abs(rawAchieved) < 1e-6) {
     return {
       title: baseTitle,
-      subtitle: `Mới bắt đầu • Còn ${displayRemaining} kg để đạt mục tiêu${rateText}`,
+      subtitle: `Mới bắt đầu • Còn ${displayRemaining} kg để đạt mục tiêu`,
       fillPct: 0,
       dotPct: 0,
       showTrack: true,
@@ -239,8 +234,8 @@ export function computeWeightJourneyProgress(
   return {
     title: baseTitle,
     subtitle: isLose
-      ? `Đã giảm ${displayAchieved} kg (${pct}%) • Còn ${displayRemaining} kg${rateText}`
-      : `Đã tăng ${displayAchieved} kg (${pct}%) • Còn ${displayRemaining} kg${rateText}`,
+      ? `Đã giảm ${displayAchieved} kg (${pct}%) • Còn ${displayRemaining} kg`
+      : `Đã tăng ${displayAchieved} kg (${pct}%) • Còn ${displayRemaining} kg`,
     fillPct: pct,
     dotPct: pct,
     showTrack: true,

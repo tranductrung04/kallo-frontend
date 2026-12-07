@@ -29,7 +29,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   getHealthProfile,
   type HealthProfileResponse,
-} from '@/features/health-profile/api';
+} from '@/features/profile/api';
 import type { MainTabParamList, RootStackParamList } from '@/navigation/types';
 import { useTheme } from '@/theme';
 import { images } from '@/assets/images';

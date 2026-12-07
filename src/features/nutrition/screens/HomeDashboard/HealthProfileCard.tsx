@@ -14,7 +14,7 @@ import type {
   HealthProfileResponse,
   UserChronicConditionResponse,
   UserAllergyResponse,
-} from '@/features/health-profile/types';
+} from '@/features/profile/types';
 import { formatNumber } from '../../utils';
 
 export function getGoalTypeLabel(goalType?: string): string {

@@ -18,7 +18,7 @@ import {
   useHealthProfileDraft,
   type ActivityLevel,
   type GoalType,
-} from '@/features/health-profile';
+} from '@/features/profile';
 import {
   WelcomeMascotStep,
   DependentChoiceStep,

@@ -22,9 +22,12 @@ import { AppText, useAlert } from '@/components/common';
 import {
   ChevronLeftIcon,
   DropletIcon,
+  EqualIcon,
   FlameIcon,
   InfoIcon,
   LightningIcon,
+  MinusIcon,
+  PlusIcon,
   WheatIcon,
 } from '@/components/icons';
 import { useTheme } from '@/theme';
@@ -452,22 +455,11 @@ export function PlanResultScreen({
             <AppText
               style={[
                 styles.sectionHeaderTitle,
-                { color: isDark ? '#FFFFFF' : theme.colors.textPrimary },
+                { color: theme.colors.textPrimary },
               ]}
             >
               Lượng calo mục tiêu bạn cần nạp
             </AppText>
-            <View
-              style={[
-                styles.infoBadge,
-                { backgroundColor: isDark ? '#34265E' : '#EDE5FF' },
-              ]}
-            >
-              <InfoIcon
-                size={14}
-                color={isDark ? '#BCA4FA' : theme.colors.brandPrimary}
-              />
-            </View>
           </View>
 
           <AppText
@@ -484,11 +476,6 @@ export function PlanResultScreen({
           <View
             style={[
               styles.dualTile,
-              {
-                backgroundColor: isDark
-                  ? '#BCA4FA'
-                  : theme.colors.brandSoftTint,
-              },
             ]}
           >
             {/* Daily */}
@@ -585,7 +572,6 @@ export function PlanResultScreen({
                   { color: isDark ? '#94A3B8' : theme.colors.textDisabled },
                 ]}
               >
-                ℹ
               </AppText>
             </View>
             <AppText
@@ -610,20 +596,27 @@ export function PlanResultScreen({
           <View
             style={[
               styles.operatorCircle,
-              {
-                backgroundColor: isDark ? '#2A1F4D' : '#EDE5FF',
-                borderColor: isDark ? '#3D2F6B' : '#D4C7F8',
-              },
             ]}
           >
-            <AppText
-              style={[
-                styles.operatorText,
-                { color: isDark ? '#FFFFFF' : theme.colors.brandPrimary },
-              ]}
-            >
-              {isGain ? '+' : isLose ? '-' : '='}
-            </AppText>
+            {isGain ? (
+              <PlusIcon
+                size={18}
+                color={isDark ? '#FFFFFF' : theme.colors.brandPrimary}
+                strokeWidth={2.6}
+              />
+            ) : isLose ? (
+              <MinusIcon
+                size={18}
+                color={isDark ? '#FFFFFF' : theme.colors.brandPrimary}
+                strokeWidth={2.6}
+              />
+            ) : (
+              <EqualIcon
+                size={18}
+                color={isDark ? '#FFFFFF' : theme.colors.brandPrimary}
+                strokeWidth={2.6}
+              />
+            )}
           </View>
 
           {/* Box 2: Deficit/Surplus */}
@@ -1045,7 +1038,6 @@ const styles = StyleSheet.create({
     width: 20,
     height: 20,
     borderRadius: 10,
-    backgroundColor: '#34265E',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1062,7 +1054,6 @@ const styles = StyleSheet.create({
   },
   dualTile: {
     flexDirection: 'row',
-    backgroundColor: '#BCA4FA',
     borderRadius: 18,
     paddingVertical: 18,
     paddingHorizontal: 12,
@@ -1141,12 +1132,9 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 16,
-    backgroundColor: '#2A1F4D',
     alignItems: 'center',
     justifyContent: 'center',
     marginVertical: 8,
-    borderWidth: 1,
-    borderColor: '#3D2F6B',
   },
   operatorText: {
     fontSize: 18,
