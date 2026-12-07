@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef } from 'react';
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
+import { ActivityIndicator, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   createNavigationContainerRef,
@@ -113,6 +114,26 @@ function SplashScreen() { const insets = useSafeAreaInsets(); return <View style
 
 export function RootNavigator() {
   const theme = useTheme(); const { status } = useAuth();
+  const splashHiddenRef = useRef(false);
+
+  const hideNativeSplash = useCallback(() => {
+    if (Platform.OS === 'web' || splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    void ExpoSplashScreen.hideAsync().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'loading') {
+      hideNativeSplash();
+    }
+  }, [status, hideNativeSplash]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const safetyTimer = setTimeout(hideNativeSplash, 5000);
+    return () => clearTimeout(safetyTimer);
+  }, [hideNativeSplash]);
+
   if (status === 'loading') return <SplashScreen />;
   const baseTheme = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navigationTheme = { ...baseTheme, colors: { ...baseTheme.colors, background: theme.colors.background, card: theme.colors.surface, text: theme.colors.text, border: theme.colors.border, primary: theme.colors.primary } };
