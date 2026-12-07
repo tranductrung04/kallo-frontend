@@ -11,6 +11,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { getAccessToken } from "@/services/api/tokenStorage";
 import { registerSessionExpiredHandler } from "@/services/api/client";
 import { clearSessionStorageArtifacts } from "@/services/storage/userStorage";
+import { unregisterCurrentDevice } from "@/services/notifications";
 import { clearHealthProfileDraftStores } from "@/features/profile/hooks/useHealthProfileDraft";
 import {
   APP_DATA_MODE,
@@ -488,12 +489,13 @@ export function AuthProvider({ children }: React.PropsWithChildren) {
   }, []);
 
   const signOut = useCallback(async () => {
+    if (!IS_DEMO_MODE) {
+      await unregisterCurrentDevice().catch(() => undefined);
+      await logout();
+    }
     await AsyncStorage.removeItem(LOCAL_SESSION_KEY);
     await clearSessionStorageArtifacts();
     clearHealthProfileDraftStores();
-    if (!IS_DEMO_MODE) {
-      await logout();
-    }
     if (mountedRef.current) {
       setUser(null);
       setError(null);

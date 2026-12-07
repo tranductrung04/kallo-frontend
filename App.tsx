@@ -1,9 +1,14 @@
 import 'react-native-gesture-handler';
 import React from 'react';
+import { Platform } from 'react-native';
+import * as SplashScreen from 'expo-splash-screen';
 import * as WebBrowser from 'expo-web-browser';
 import { StatusBar } from 'expo-status-bar';
 
 WebBrowser.maybeCompleteAuthSession();
+if (Platform.OS !== 'web') {
+  void SplashScreen.preventAutoHideAsync().catch(() => undefined);
+}
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RootNavigator } from '@/navigation/RootNavigator';
@@ -14,6 +19,7 @@ import { NutritionProvider } from '@/features/nutrition/NutritionProvider';
 import { MealPlanProvider } from '@/features/meal-plan';
 import { GamificationProvider } from '@/features/gamification';
 import { OfflineSyncProvider } from '@/services/offline';
+import { RealtimeProvider } from '@/services/realtime';
 import { SystemProvider } from '@/features/system';
 import { AlertProvider, OfflineBanner, ToastProvider } from '@/components/common';
 
@@ -37,17 +43,19 @@ export default function App() {
             <ToastProvider>
               <AuthProvider>
                 <OfflineSyncProvider>
-                  <SystemProvider>
-                    <ActivityProvider>
-                      <NutritionProvider>
-                        <MealPlanProvider>
-                          <GamificationProvider>
-                            <AppContent />
-                          </GamificationProvider>
-                        </MealPlanProvider>
-                      </NutritionProvider>
-                    </ActivityProvider>
-                  </SystemProvider>
+                  <RealtimeProvider>
+                    <SystemProvider>
+                      <ActivityProvider>
+                        <NutritionProvider>
+                          <MealPlanProvider>
+                            <GamificationProvider>
+                              <AppContent />
+                            </GamificationProvider>
+                          </MealPlanProvider>
+                        </NutritionProvider>
+                      </ActivityProvider>
+                    </SystemProvider>
+                  </RealtimeProvider>
                 </OfflineSyncProvider>
               </AuthProvider>
             </ToastProvider>

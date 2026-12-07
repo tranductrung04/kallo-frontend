@@ -6,6 +6,8 @@ export const LEGACY_USER_STORAGE_KEYS = [
   '@kallo/meal-plans-v1',
   '@kallo/gamification-prod-v1',
   '@kallo/offline-sync-queue-v1',
+  '@kallo/notifications-v1',
+  '@kallo/reminders-v1',
 ] as const;
 
 export const SESSION_ARTIFACT_KEYS = [

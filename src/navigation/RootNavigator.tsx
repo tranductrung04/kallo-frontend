@@ -1,7 +1,13 @@
-import React from 'react';
-import { ActivityIndicator, StyleSheet, TouchableOpacity, View } from 'react-native';
+import React, { useCallback, useEffect, useRef } from 'react';
+import { ActivityIndicator, Platform, StyleSheet, TouchableOpacity, View } from 'react-native';
+import * as ExpoSplashScreen from 'expo-splash-screen';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { NavigationContainer, DarkTheme, DefaultTheme } from '@react-navigation/native';
+import {
+  createNavigationContainerRef,
+  DarkTheme,
+  DefaultTheme,
+  NavigationContainer,
+} from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { RootStackParamList } from './types';
 import { MainTabNavigator } from './MainTabNavigator';
@@ -32,7 +38,20 @@ import {
   GameSettingsScreen,
   GameEventToast,
 } from '@/features/gamification';
-import { ChangePasswordScreen, NotificationCenterScreen, ReminderSettingsScreen } from '@/features/system';
+import {
+  ChangePasswordScreen,
+  NotificationCenterScreen,
+  ReminderSettingsScreen,
+  resolveNotificationTarget,
+  useSystem,
+} from '@/features/system';
+import {
+  clearLastNotificationResponseSafe,
+  extractPushPayload,
+  getLastNotificationResponseSafe,
+  subscribeToNotificationResponses,
+  type PushNotificationPayload,
+} from '@/services/notifications';
 import { ReportOverviewScreen } from '@/features/report/screens/ReportOverviewScreen';
 import { useTheme } from '@/theme';
 import { AppText } from '@/components/common';
@@ -40,14 +59,86 @@ import { ChevronLeftIcon } from '@/components/icons';
 import { useAuth } from '@/features/auth/AuthProvider';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
+const navigationRef = createNavigationContainerRef<RootStackParamList>();
+
+function PushNotificationBridge({ isSignedIn }: { isSignedIn: boolean }) {
+  const { markAsRead } = useSystem();
+  const pendingPayloadRef = useRef<PushNotificationPayload | null>(null);
+
+  const handlePushPayload = useCallback(
+    (payload: PushNotificationPayload) => {
+      if (payload.notificationId) {
+        void markAsRead(payload.notificationId);
+      }
+      if (!isSignedIn || !navigationRef.isReady()) {
+        pendingPayloadRef.current = payload;
+        return;
+      }
+      const target = resolveNotificationTarget(payload.type, payload.data);
+      if (target) {
+        (navigationRef.navigate as (screen: string, params?: unknown) => void)(
+          target.screen,
+          target.params
+        );
+      } else {
+        navigationRef.navigate('NotificationCenter');
+      }
+    },
+    [isSignedIn, markAsRead]
+  );
+
+  useEffect(() => {
+    const initial = extractPushPayload(getLastNotificationResponseSafe());
+    if (initial) {
+      clearLastNotificationResponseSafe();
+      handlePushPayload(initial);
+    }
+
+    return subscribeToNotificationResponses((payload) => {
+      clearLastNotificationResponseSafe();
+      handlePushPayload(payload);
+    });
+  }, [handlePushPayload]);
+
+  useEffect(() => {
+    if (!isSignedIn || !pendingPayloadRef.current || !navigationRef.isReady()) return;
+    const pending = pendingPayloadRef.current;
+    pendingPayloadRef.current = null;
+    handlePushPayload(pending);
+  }, [isSignedIn, handlePushPayload]);
+
+  return null;
+}
+
 function SplashScreen() { const insets = useSafeAreaInsets(); return <View style={[styles.splash, { backgroundColor: '#8B57E8', paddingTop: insets.top, paddingBottom: insets.bottom }]}><ActivityIndicator color="#FFFFFF" accessibilityLabel="Đang khởi động" /><AppText variant="title" color="#FFFFFF">Kallo</AppText><AppText color="#FFFFFF">Chăm sóc sức khỏe mỗi ngày</AppText></View>; }
 
 export function RootNavigator() {
   const theme = useTheme(); const { status } = useAuth();
+  const splashHiddenRef = useRef(false);
+
+  const hideNativeSplash = useCallback(() => {
+    if (Platform.OS === 'web' || splashHiddenRef.current) return;
+    splashHiddenRef.current = true;
+    void ExpoSplashScreen.hideAsync().catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    if (status !== 'loading') {
+      hideNativeSplash();
+    }
+  }, [status, hideNativeSplash]);
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const safetyTimer = setTimeout(hideNativeSplash, 5000);
+    return () => clearTimeout(safetyTimer);
+  }, [hideNativeSplash]);
+
   if (status === 'loading') return <SplashScreen />;
   const baseTheme = theme.scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navigationTheme = { ...baseTheme, colors: { ...baseTheme.colors, background: theme.colors.background, card: theme.colors.surface, text: theme.colors.text, border: theme.colors.border, primary: theme.colors.primary } };
-  return <NavigationContainer theme={navigationTheme}>
+  return <NavigationContainer ref={navigationRef} theme={navigationTheme}>
+    <PushNotificationBridge isSignedIn={status === 'signedIn'} />
     <GameEventToast />
     <Stack.Navigator
       screenOptions={({ navigation }) => ({
