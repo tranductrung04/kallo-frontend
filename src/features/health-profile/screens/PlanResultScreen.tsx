@@ -106,7 +106,7 @@ export function PlanResultScreen({
   }, [contextResult, draft, age, heightCm, currentWeight, weeklyRate]);
 
   const dailyCalorieGoal = useMemo(() => {
-    return result?.dailyCalorieGoal || 2419;
+    return Math.round(result?.dailyCalorieGoal || 0);
   }, [result]);
 
   const weeklyCalorieGoal = useMemo(() => {
@@ -155,22 +155,30 @@ export function PlanResultScreen({
     return `${Math.round(targetWeight)} Kg vào ${day} thg ${month}, ${year}`;
   }, [isMaintain, targetWeight, currentWeight, weeklyRate]);
 
-  // Nutrition Macro Distribution
-  const proteinPercent = 20;
-  const carbsPercent = 50;
-  const fatPercent = 30;
-
+  // Nutrition Macro Distribution (synced with backend ProfileDomainService)
   const proteinGrams = useMemo(() => {
-    return Math.round((dailyCalorieGoal * (proteinPercent / 100)) / 4);
-  }, [dailyCalorieGoal]);
+    return Math.round(result?.macros?.proteinGrams ?? 0);
+  }, [result]);
 
   const carbsGrams = useMemo(() => {
-    return Math.round((dailyCalorieGoal * (carbsPercent / 100)) / 4);
-  }, [dailyCalorieGoal]);
+    return Math.round(result?.macros?.carbsGrams ?? 0);
+  }, [result]);
 
   const fatGrams = useMemo(() => {
-    return Math.round((dailyCalorieGoal * (fatPercent / 100)) / 9);
-  }, [dailyCalorieGoal]);
+    return Math.round(result?.macros?.fatGrams ?? 0);
+  }, [result]);
+
+  const proteinPercent = useMemo(() => {
+    return Math.round(result?.macros?.protein ?? 0);
+  }, [result]);
+
+  const fatPercent = useMemo(() => {
+    return Math.round(result?.macros?.fat ?? 0);
+  }, [result]);
+
+  const carbsPercent = useMemo(() => {
+    return Math.max(0, 100 - proteinPercent - fatPercent);
+  }, [proteinPercent, fatPercent]);
 
   // Donut chart calculations
   const donutRadius = 45;
@@ -907,16 +915,16 @@ export function PlanResultScreen({
               { color: isDark ? '#FFFFFF' : '#92400E' },
             ]}
           >
-            Bạn có thể tuỳ chỉnh chế độ ăn tại mục{' '}
+            Bạn có thể cập nhật thể chất và mục tiêu bất cứ lúc nào tại mục{' '}
             <AppText
               style={[
                 styles.boldNoticeText,
                 { color: isDark ? '#FFFFFF' : '#78350F' },
               ]}
             >
-              “Tuỳ chỉnh mục tiêu”
-            </AppText>{' '}
-            dựa theo nhu cầu của bạn.
+              “Hồ sơ cá nhân”
+            </AppText>
+            .
           </AppText>
         </View>
 

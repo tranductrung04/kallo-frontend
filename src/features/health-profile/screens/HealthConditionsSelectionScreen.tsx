@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   Image,
   LayoutAnimation,
@@ -17,8 +17,6 @@ import { AppText } from '@/components/common';
 import {
   ChevronLeftIcon,
   CirclePlusIcon,
-  ClockIcon,
-  CloudIcon,
   DropletIcon,
   HeartIcon,
   LightbulbIcon,
@@ -28,7 +26,10 @@ import { useTheme } from '@/theme';
 import { AnimatedCard, AnimatedCheckbox } from '../components';
 import { useHealthProfileDraft } from '../hooks/useHealthProfileDraft';
 import { getSystemChronicConditions } from '../api';
-import type { ChronicConditionResponse } from '../types';
+import {
+  STANDARD_CHRONIC_CONDITIONS,
+  type ChronicConditionResponse,
+} from '../types';
 
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -43,38 +44,33 @@ interface HealthConditionsSelectionScreenProps {
 
 interface ConditionItem {
   key: string;
+  code: string;
   title: string;
   subtitle: string;
   dietAdvice: string[];
   renderIcon: (color: string) => React.ReactNode;
 }
 
-const CONDITION_ITEMS: ConditionItem[] = [
+const NONE_CONDITION_ITEM: ConditionItem = {
+  key: 'none',
+  code: 'NONE',
+  title: 'Không có bệnh lý nền',
+  subtitle: 'Sức khỏe bình thường, không mắc bệnh lý mạn tính.',
+  dietAdvice: [
+    'Bạn có thể linh hoạt áp dụng đa dạng chế độ ăn uống và rèn luyện thể thao.',
+    'Kallo sẽ tập trung tối ưu hóa lượng calo và đa lượng theo mục tiêu vóc dáng của bạn.',
+  ],
+  renderIcon: (color) => <ShieldSecurityIcon size={24} color={color} />,
+};
+
+const CONDITION_META_BY_CODE: Record<
+  string,
   {
-    key: 'none',
-    title: 'Không có bệnh lý nền',
-    subtitle: 'Sức khỏe bình thường, không mắc bệnh lý mãn tính.',
-    dietAdvice: [
-      'Bạn có thể linh hoạt áp dụng đa dạng chế độ ăn uống và rèn luyện thể thao.',
-      'Kallo sẽ tập trung tối ưu hóa lượng calo và đa lượng theo mục tiêu vóc dáng của bạn.',
-    ],
-    renderIcon: (color) => <ShieldSecurityIcon size={24} color={color} />,
-  },
-  {
-    key: 'gerd',
-    title: 'Đau dạ dày, Trào ngược (GERD)',
-    subtitle: 'Ợ chua, nóng rát thượng vị, đau khi đói hoặc no.',
-    dietAdvice: [
-      'Hạn chế món có tính axit cao (chanh, giấm chua, ớt cay nồng).',
-      'Chia nhỏ 4–5 bữa/ngày, tránh ăn quá no hoặc để bụng quá đói.',
-      'Hạn chế cà phê, rượu bia, đồ uống có ga gây kích ứng niêm mạc.',
-    ],
-    renderIcon: (color) => <CirclePlusIcon size={24} color={color} strokeWidth={2} />,
-  },
-  {
-    key: 'diabetes',
-    title: 'Đái tháo đường / Tiền tiểu đường',
-    subtitle: 'Chỉ số đường huyết (HbA1c) cần được theo dõi chặt chẽ.',
+    dietAdvice: string[];
+    renderIcon: (color: string) => React.ReactNode;
+  }
+> = {
+  DIABETES_T2: {
     dietAdvice: [
       'Ưu tiên tinh bột hấp thụ chậm (Low GI: yến mạch, gạo lứt, khoai lang luộc).',
       'Cắt giảm tối đa đường tinh luyện, nước ngọt có ga và bánh kẹo.',
@@ -82,10 +78,15 @@ const CONDITION_ITEMS: ConditionItem[] = [
     ],
     renderIcon: (color) => <DropletIcon size={24} color={color} />,
   },
-  {
-    key: 'hypertension',
-    title: 'Huyết áp cao (Tăng huyết áp)',
-    subtitle: 'Huyết áp tâm thu ≥ 130 mmHg hoặc tâm trương ≥ 80 mmHg.',
+  DIABETES_T1: {
+    dietAdvice: [
+      'Theo dõi chính xác lượng đường bột (carb) trong mỗi bữa ăn để khớp liều insulin.',
+      'Hạn chế đồ uống có đường và thực phẩm gây tăng đường huyết đột ngột.',
+      'Duy trì giờ ăn ổn định và kiểm tra đường huyết thường xuyên.',
+    ],
+    renderIcon: (color) => <DropletIcon size={24} color={color} />,
+  },
+  HYPERTENSION: {
     dietAdvice: [
       'Hạn chế muối natri dưới 2.000 mg/ngày (giảm nước mắm đậm đà, đồ kho, đồ hộp).',
       'Tăng cường kali từ chuối, khoai lang, rau bina để điều hòa huyết áp.',
@@ -93,21 +94,7 @@ const CONDITION_ITEMS: ConditionItem[] = [
     ],
     renderIcon: (color) => <HeartIcon size={24} color={color} />,
   },
-  {
-    key: 'hyperlipidemia',
-    title: 'Mỡ máu cao (Rối loạn lipid máu)',
-    subtitle: 'Cholesterol toàn phần hoặc Triglyceride trong máu tăng cao.',
-    dietAdvice: [
-      'Hạn chế nội tạng động vật, mỡ lợn, da gia cầm và lòng đỏ trứng.',
-      'Tăng cường chất béo tốt Omega-3 từ cá béo, dầu ô liu và các loại hạt.',
-      'Bổ sung nhiều chất xơ hòa tan từ rau củ để giảm hấp thụ cholesterol.',
-    ],
-    renderIcon: (color) => <ClockIcon size={24} color={color} />,
-  },
-  {
-    key: 'gout',
-    title: 'Bệnh Gút (Gout) / Axit Uric cao',
-    subtitle: 'Lắng đọng tinh thể urat ở các khớp ngón chân, cổ chân.',
+  GOUT: {
     dietAdvice: [
       'Tránh thực phẩm giàu purin: thịt đỏ (bò, dê), hải sản vỏ cứng, nước hầm xương.',
       'Kiêng tuyệt đối rượu bia (đặc biệt là bia) và nước ngọt giàu fructose.',
@@ -120,18 +107,22 @@ const CONDITION_ITEMS: ConditionItem[] = [
       </Svg>
     ),
   },
-  {
-    key: 'fatty_liver',
-    title: 'Gan nhiễm mỡ',
-    subtitle: 'Tích tụ mỡ thừa trong tế bào gan, gây mệt mỏi, khó tiêu.',
+  CHRONIC_KIDNEY_DISEASE: {
     dietAdvice: [
-      'Cắt giảm tối đa bia rượu và đường siro ngô giàu fructose.',
-      'Bổ sung rau xanh họ cải (súp lơ, cải xoăn) chứa hợp chất hỗ trợ giải độc gan.',
-      'Duy trì vận động thể chất đều đặn tối thiểu 30 phút mỗi ngày.',
+      'Kiểm soát lượng đạm vừa phải theo khuyến nghị y tế để giảm tải cho thận.',
+      'Hạn chế thực phẩm nhiều muối, kali và phốt pho chế biến sẵn.',
+      'Ưu tiên nguyên liệu tươi sạch, nấu nhạt và theo dõi lượng nước nạp mỗi ngày.',
     ],
-    renderIcon: (color) => <CloudIcon size={24} color={color} />,
+    renderIcon: (color) => <CirclePlusIcon size={24} color={color} strokeWidth={2} />,
   },
-];
+};
+
+const DEFAULT_CONDITION_META = {
+  dietAdvice: [
+    'Kallo sẽ dựa trên hồ sơ bệnh lý để cảnh báo món ăn cần lưu ý và tối ưu thực đơn.',
+  ],
+  renderIcon: (color: string) => <CirclePlusIcon size={24} color={color} strokeWidth={2} />,
+};
 
 export function HealthConditionsSelectionScreen({
   navigation,
@@ -142,7 +133,7 @@ export function HealthConditionsSelectionScreen({
   const insets = useSafeAreaInsets();
   const theme = useTheme();
   const isDark = theme.scheme === 'dark';
-  const { draft, toggleHealthCondition, updateDraft } = useHealthProfileDraft();
+  const { draft, updateDraft } = useHealthProfileDraft();
   const [systemConditions, setSystemConditions] = useState<ChronicConditionResponse[]>([]);
 
   React.useEffect(() => {
@@ -154,7 +145,7 @@ export function HealthConditionsSelectionScreen({
           setSystemConditions(items);
         }
       } catch {
-        // Fallback to offline defaults
+        // Fallback to STANDARD_CHRONIC_CONDITIONS
       }
     })();
     return () => {
@@ -162,49 +153,75 @@ export function HealthConditionsSelectionScreen({
     };
   }, []);
 
-  const [selectedConditions, setSelectedConditions] = useState<string[]>(
-    draft.healthConditions && draft.healthConditions.length > 0
-      ? draft.healthConditions
-      : ['none']
+  const dbConditions = useMemo(
+    () => (systemConditions.length > 0 ? systemConditions : STANDARD_CHRONIC_CONDITIONS),
+    [systemConditions]
   );
+
+  const conditionItems: ConditionItem[] = useMemo(() => {
+    const mapped = dbConditions.map((c) => {
+      const meta = CONDITION_META_BY_CODE[c.code] || DEFAULT_CONDITION_META;
+      return {
+        key: c.id,
+        code: c.code,
+        title: c.name,
+        subtitle: c.description || 'Kallo sẽ theo dõi và cảnh báo món ăn phù hợp.',
+        dietAdvice: meta.dietAdvice,
+        renderIcon: meta.renderIcon,
+      };
+    });
+    return [NONE_CONDITION_ITEM, ...mapped];
+  }, [dbConditions]);
+
+  const [selectedConditions, setSelectedConditions] = useState<string[]>(() => {
+    if (draft.chronicConditionIds && draft.chronicConditionIds.length > 0) {
+      return draft.chronicConditionIds;
+    }
+    const resolved = (draft.healthConditions || [])
+      .filter((item) => item !== 'none')
+      .map((item) => {
+        const match = STANDARD_CHRONIC_CONDITIONS.find(
+          (c) =>
+            c.id === item ||
+            c.code.toLowerCase() === item.toLowerCase() ||
+            c.name.toLowerCase() === item.toLowerCase()
+        );
+        return match?.id;
+      })
+      .filter((id): id is string => Boolean(id));
+    return resolved.length > 0 ? resolved : ['none'];
+  });
+
+  const syncSelectionToDraft = (nextKeys: string[]) => {
+    const conditionIds = nextKeys.filter((k) => k !== 'none');
+    const conditionNames = conditionIds.map((id) => {
+      const found = dbConditions.find((c) => c.id === id);
+      return found ? found.name : id;
+    });
+    updateDraft('chronicConditionIds', conditionIds);
+    updateDraft('healthConditions', conditionNames.length > 0 ? conditionNames : ['none']);
+  };
 
   const handleToggle = (key: string) => {
     LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    toggleHealthCondition(key);
 
     setSelectedConditions((prev) => {
+      let next: string[];
       if (key === 'none') {
-        return prev.includes('none') ? [] : ['none'];
+        next = prev.includes('none') ? [] : ['none'];
+      } else {
+        const withoutNone = prev.filter((k) => k !== 'none');
+        next = withoutNone.includes(key)
+          ? withoutNone.filter((k) => k !== key)
+          : [...withoutNone, key];
       }
-      const withoutNone = prev.filter((k) => k !== 'none');
-      if (withoutNone.includes(key)) {
-        return withoutNone.filter((k) => k !== key);
-      }
-      return [...withoutNone, key];
+      syncSelectionToDraft(next);
+      return next;
     });
   };
 
   const handleNext = () => {
-    // Map selected condition keys to backend UUIDs
-    const conditionIds: string[] = [];
-    selectedConditions.forEach((key) => {
-      if (key === 'none') return;
-      const found = systemConditions.find(
-        (c) =>
-          c.id === key ||
-          c.code.toLowerCase().includes(key.toLowerCase()) ||
-          key.toLowerCase().includes(c.code.toLowerCase())
-      );
-      if (found) {
-        conditionIds.push(found.id);
-      } else if (key.length === 36) {
-        conditionIds.push(key);
-      }
-    });
-
-    if (conditionIds.length > 0) {
-      updateDraft('chronicConditionIds', conditionIds);
-    }
+    syncSelectionToDraft(selectedConditions);
 
     if (onNext) {
       onNext();
@@ -284,7 +301,7 @@ export function HealthConditionsSelectionScreen({
 
       {/* ── Condition Cards with Interactive Animation ──────────── */}
       <View style={styles.cardsContainer}>
-        {CONDITION_ITEMS.map((item) => {
+        {conditionItems.map((item) => {
           const isSelected = selectedConditions.includes(item.key);
           const iconColor = isSelected
             ? isDark

@@ -32,27 +32,68 @@ function unwrapResponse<T>(response: { data: any }): T {
   return response.data;
 }
 
+function toOptionalNumber(value: unknown): number | null {
+  if (value === null || value === undefined || value === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 function normalizeProfile(raw: any): HealthProfileResponse {
   if (!raw || typeof raw !== "object") return raw;
   const dob = raw.dob || raw.birthDate;
+  const heightCm = toOptionalNumber(raw.heightCm) ?? 0;
+  const weightKg = toOptionalNumber(raw.weightKg) ?? 0;
+  const targetWeightKg = toOptionalNumber(raw.targetWeightKg);
+  const weeklyRateKg = toOptionalNumber(raw.weeklyRateKg) ?? 0;
+  const bmi = toOptionalNumber(raw.bmi) ?? 0;
+  const bmr = toOptionalNumber(raw.bmr) ?? 0;
+  const tdee = toOptionalNumber(raw.tdee) ?? 0;
+  const dailyCalorieGoal = toOptionalNumber(raw.dailyCalorieGoal) ?? 0;
   const waterLiters =
-    raw.waterLiters ?? (raw.waterGoalMl ? raw.waterGoalMl / 1000 : 2.0);
-  const rateClamped = raw.rateClamped ?? raw.safetyClamped ?? false;
+    toOptionalNumber(raw.waterLiters) ??
+    (raw.waterGoalMl ? Number(raw.waterGoalMl) / 1000 : 0);
+  const waterGoalMl = Math.round(
+    toOptionalNumber(raw.waterGoalMl) ?? waterLiters * 1000,
+  );
+  const rateClamped = Boolean(raw.rateClamped ?? raw.safetyClamped ?? false);
 
   const proteinGrams =
-    raw.macronutrients?.proteinGrams ?? raw.proteinGoalG ?? 100;
-  const carbGrams = raw.macronutrients?.carbGrams ?? raw.carbsGoalG ?? 150;
-  const fatGrams = raw.macronutrients?.fatGrams ?? raw.fatGoalG ?? 45;
+    toOptionalNumber(raw.macronutrients?.proteinGrams) ??
+    toOptionalNumber(raw.proteinGoalG) ??
+    0;
+  const carbGrams =
+    toOptionalNumber(raw.macronutrients?.carbGrams) ??
+    toOptionalNumber(raw.carbsGoalG) ??
+    0;
+  const fatGrams =
+    toOptionalNumber(raw.macronutrients?.fatGrams) ??
+    toOptionalNumber(raw.fatGoalG) ??
+    0;
 
   return {
     ...raw,
     dob,
     birthDate: dob,
+    age: toOptionalNumber(raw.age) ?? raw.age,
+    heightCm,
+    weightKg,
+    targetWeightKg,
+    weeklyRateKg,
+    bmi,
+    bmr,
+    tdee,
+    dailyCalorieGoal,
     waterLiters,
-    waterGoalMl: raw.waterGoalMl ?? Math.round(waterLiters * 1000),
+    waterGoalMl,
+    latestLoggedWeightKg: toOptionalNumber(raw.latestLoggedWeightKg),
+    recommendedTdee: toOptionalNumber(raw.recommendedTdee),
+    recommendedDailyCalorieGoal: toOptionalNumber(
+      raw.recommendedDailyCalorieGoal,
+    ),
+    stepGoal: toOptionalNumber(raw.stepGoal),
     rateClamped,
     safetyClamped: rateClamped,
-    macronutrients: raw.macronutrients || {
+    macronutrients: {
       proteinGrams,
       fatGrams,
       carbGrams,
@@ -84,7 +125,7 @@ export async function saveHealthProfile(
   payload: HealthProfileRequestPayload,
 ): Promise<HealthProfileResponse> {
   // Chuẩn hoá payload khớp với ProfileRequestDto Spring Boot
-  const cleanPayload = {
+  const cleanPayload: Record<string, unknown> = {
     gender: payload.gender,
     dob: payload.dob || payload.birthDate,
     heightCm: payload.heightCm,
@@ -96,6 +137,9 @@ export async function saveHealthProfile(
     weeklyRateKg:
       payload.goalType === "MAINTAIN_WEIGHT" ? 0.0 : payload.weeklyRateKg,
   };
+  if (payload.stepGoal !== undefined && payload.stepGoal !== null) {
+    cleanPayload.stepGoal = payload.stepGoal;
+  }
 
   const response = await api.put<ApiResponse<HealthProfileResponse>>(
     "/v1/users/me/profile",

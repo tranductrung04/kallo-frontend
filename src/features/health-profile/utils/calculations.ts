@@ -16,8 +16,12 @@ const activityFactors: Record<ActivityLevel, number> = {
   veryHigh: 1.9,
 };
 
+export function round2(value: number): number {
+  return Math.round((value + 1e-9) * 100) / 100;
+}
+
 export function isValidHeight(value: number): boolean {
-  return Number.isFinite(value) && value >= 100 && value <= 250;
+  return Number.isFinite(value) && value >= 50 && value <= 250;
 }
 
 export function isValidWeight(value: number): boolean {
@@ -29,12 +33,12 @@ export function isValidAge(value: number): boolean {
 }
 
 export function isValidWeeklyRate(value: number): boolean {
-  return Number.isFinite(value) && value >= 0 && value <= 1;
+  return Number.isFinite(value) && value >= 0 && value <= 1.5;
 }
 
 export function calculateBmi(weightKg: number, heightCm: number): number {
   const heightM = heightCm / 100;
-  return weightKg / (heightM * heightM);
+  return round2(weightKg / (heightM * heightM));
 }
 
 export function bmiCategory(bmi: number): string {
@@ -45,11 +49,11 @@ export function bmiCategory(bmi: number): string {
 }
 
 export function calculateBmr(gender: Gender, weightKg: number, heightCm: number, age: number): number {
-  return 10 * weightKg + 6.25 * heightCm - 5 * age + (gender === 'female' ? -161 : 5);
+  return round2(10 * weightKg + 6.25 * heightCm - 5 * age + (gender === 'female' ? -161 : 5));
 }
 
 export function calculateTdee(bmr: number, activityLevel: ActivityLevel): number {
-  return bmr * activityFactors[activityLevel];
+  return round2(bmr * activityFactors[activityLevel]);
 }
 
 export function defaultMacroPercentages(goalType: GoalType): MacroPercentages {
@@ -103,17 +107,70 @@ export function calculateMacroTargets(calories: number, percentages: MacroPercen
   };
 }
 
+export function calculateBackendMacroTargets(
+  weightKg: number,
+  dailyCalorieGoal: number
+): MacroTargets {
+  const proteinGrams = round2(Math.max(0, weightKg) * 2.0);
+  const fatGrams = round2((Math.max(0, dailyCalorieGoal) * 0.25) / 9);
+  const carbKcal = dailyCalorieGoal - proteinGrams * 4 - fatGrams * 9;
+  const carbsGrams = carbKcal > 0 ? round2(carbKcal / 4) : 0;
+
+  const proteinKcal = proteinGrams * 4;
+  const fatKcal = fatGrams * 9;
+  const carbsKcal = carbsGrams * 4;
+  const totalKcal = proteinKcal + fatKcal + carbsKcal;
+
+  if (totalKcal <= 0) {
+    return {
+      protein: 0,
+      carbs: 0,
+      fat: 0,
+      proteinGrams,
+      carbsGrams,
+      fatGrams,
+    };
+  }
+
+  return {
+    protein: (proteinKcal * 100) / totalKcal,
+    carbs: (carbsKcal * 100) / totalKcal,
+    fat: (fatKcal * 100) / totalKcal,
+    proteinGrams,
+    carbsGrams,
+    fatGrams,
+  };
+}
+
 export function calculateDailyCalorieGoal(
   tdee: number,
   bmr: number,
   gender: Gender,
   goalType: GoalType,
-  weeklyRateKg: number
+  weeklyRateKg: number,
+  weightKg?: number
 ): number {
-  const adjustment = Math.min(1000, (Math.max(0, weeklyRateKg) * 7700) / 7);
-  const minimum = Math.max(bmr, gender === 'female' ? 1200 : 1500);
-  const raw = goalType === 'lose' ? tdee - adjustment : goalType === 'gain' ? tdee + adjustment : tdee;
-  return Math.round(Math.max(minimum, raw));
+  if (goalType === 'maintain') {
+    return round2(tdee);
+  }
+
+  const clampedMaxRate =
+    weightKg !== undefined && Number.isFinite(weightKg) && weightKg > 0
+      ? round2(weightKg * 0.01)
+      : 1.5;
+  const effectiveRate = Math.min(Math.max(0, weeklyRateKg), clampedMaxRate, 1.5);
+  const dailyDelta = (effectiveRate * 7700) / 7;
+
+  if (goalType === 'gain') {
+    return round2(tdee + dailyDelta);
+  }
+
+  const minSafe = gender === 'female' ? 1200 : 1500;
+  const raw = tdee - dailyDelta;
+  if (tdee <= minSafe) {
+    return round2(Math.max(raw, bmr));
+  }
+  return round2(Math.max(raw, minSafe));
 }
 
 export function hasUnsafeCalorieTarget(
@@ -142,13 +199,20 @@ export function calculateHealthProfile(input: {
   const bmi = calculateBmi(input.weightKg, input.heightCm);
   const bmr = calculateBmr(input.gender, input.weightKg, input.heightCm, input.age);
   const tdee = calculateTdee(bmr, input.activityLevel);
-  const dailyCalorieGoal = calculateDailyCalorieGoal(tdee, bmr, input.gender, input.goalType, input.weeklyRateKg);
+  const dailyCalorieGoal = calculateDailyCalorieGoal(
+    tdee,
+    bmr,
+    input.gender,
+    input.goalType,
+    input.weeklyRateKg,
+    input.weightKg
+  );
   return {
     bmi,
     bmr,
     tdee,
     dailyCalorieGoal,
-    macros: calculateMacroTargets(dailyCalorieGoal, input.macroPercentages),
+    macros: calculateBackendMacroTargets(input.weightKg, dailyCalorieGoal),
     unsafe: hasUnsafeCalorieTarget(tdee, bmr, input.gender, input.goalType, input.weeklyRateKg),
   };
 }

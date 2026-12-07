@@ -12,7 +12,6 @@ import { images } from '@/assets/images';
 import { AppButton, AppText } from '@/components/common';
 import {
   ChevronLeftIcon,
-  CutleryIcon,
   FlagIcon,
   FlameIcon,
   ScaleIcon,
@@ -22,6 +21,7 @@ import {
 } from '@/components/icons';
 import { useTheme } from '@/theme';
 import { useHealthProfileDraft } from '../hooks/useHealthProfileDraft';
+import { STANDARD_CHRONIC_CONDITIONS } from '../types';
 import { calculateBmi, bmiCategory } from '../utils/calculations';
 
 interface ProfileSummaryScreenProps {
@@ -135,31 +135,20 @@ export function ProfileSummaryScreen({
     return 'Vận động nhiều / Cường độ cao';
   }, [draft.activity]);
 
-  const dietPrefLabel = useMemo(() => {
-    const map: Record<string, string> = {
-      standard: 'Ăn đa dạng',
-      eat_clean: 'Eat Clean',
-      flexitarian: 'Ăn chay linh hoạt',
-      vegan: 'Ăn chay thuần',
-      keto: 'Keto / Low-Carb',
-      mediterranean: 'Địa Trung Hải',
-    };
-    return map[draft.dietaryPreference || 'standard'] || 'Ăn đa dạng';
-  }, [draft.dietaryPreference]);
-
   const conditionLabels = useMemo(() => {
-    const map: Record<string, string> = {
-      none: 'Không có bệnh lý nền',
-      gerd: 'Đau dạ dày, Trào ngược (GERD)',
-      diabetes: 'Đái tháo đường / Tiền tiểu đường',
-      hypertension: 'Huyết áp cao',
-      hyperlipidemia: 'Mỡ máu cao',
-      gout: 'Bệnh Gút (Gout)',
-      fatty_liver: 'Gan nhiễm mỡ',
-    };
     const list = draft.healthConditions || [];
-    if (list.length === 0 || list.includes('none')) return 'Không có bệnh lý nền';
-    return list.map((k) => map[k] || k).join(', ');
+    if (list.length === 0 || (list.length === 1 && list[0] === 'none')) {
+      return 'Không có bệnh lý nền';
+    }
+    return list
+      .filter((k) => k !== 'none')
+      .map((k) => {
+        const match = STANDARD_CHRONIC_CONDITIONS.find(
+          (c) => c.id === k || c.code.toLowerCase() === k.toLowerCase()
+        );
+        return match ? match.name : k;
+      })
+      .join(', ');
   }, [draft.healthConditions]);
 
   const handleNext = () => {
@@ -389,31 +378,6 @@ export function ProfileSummaryScreen({
                 ]}
               >
                 {draft.gender === 'female' ? 'Nữ' : 'Nam'} ({draft.age ? `${draft.age} tuổi • ` : ''}{Math.round(heightCm)} cm, {Number(currentWeight.toFixed(1))} kg)
-              </AppText>
-            </View>
-
-            <View style={styles.detailRow}>
-              <View style={styles.detailLabelRow}>
-                <CutleryIcon
-                  size={14}
-                  color={isDark ? '#AEA6CC' : theme.colors.textSecondary}
-                />
-                <AppText
-                  style={[
-                    styles.detailLabel,
-                    { color: isDark ? '#AEA6CC' : theme.colors.textSecondary },
-                  ]}
-                >
-                  Chế độ ăn:
-                </AppText>
-              </View>
-              <AppText
-                style={[
-                  styles.detailVal,
-                  { color: isDark ? theme.colors.onBrand : theme.colors.textPrimary },
-                ]}
-              >
-                {dietPrefLabel}
               </AppText>
             </View>
 

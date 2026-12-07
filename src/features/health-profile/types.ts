@@ -127,11 +127,7 @@ export type HealthProfileRequestPayload = {
   goalType: BackendGoalType;
   targetWeightKg?: number | null;
   weeklyRateKg?: number | null;
-  customProteinPct?: number;
-  customCarbsPct?: number;
-  customFatPct?: number;
-  customWaterGoalMl?: number;
-  allergies?: string[];
+  stepGoal?: number | null;
 };
 
 export type MacronutrientsResponse = {
@@ -168,6 +164,7 @@ export type HealthProfileResponse = {
   latestLoggedWeightKg?: number | null;
   goalAdvice?: string | null;
   version?: number;
+  stepGoal?: number | null;
   // Các thuộc tính tiện ích tương thích UI cũ
   safetyClamped?: boolean;
   proteinGoalG?: number;
@@ -281,64 +278,118 @@ export type HealthProfileDraft = {
   allergyIngredientIds?: string[];
 };
 
-export const COMMON_ALLERGIES = [
-  "Hải sản",
-  "Sữa & Chế phẩm sữa",
-  "Đậu phộng & Hạt",
-  "Trứng gà/vịt",
-  "Gluten / Lúa mì",
-  "Đậu nành",
-];
-
 export const STANDARD_ALLERGENS: Array<{
   id: string;
+  code: string;
   name: string;
   nameVi: string;
 }> = [
   {
     id: "00000000-0000-0000-0000-000000000001",
-    name: "Peanuts (Lạc / Đậu phộng)",
-    nameVi: "Đậu phộng / Lạc",
+    code: "PEANUT",
+    name: "Đậu phụng (Lạc)",
+    nameVi: "Đậu phụng (Lạc)",
   },
   {
     id: "00000000-0000-0000-0000-000000000002",
-    name: "Cow's Milk (Sữa bò)",
-    nameVi: "Sữa & Chế phẩm sữa bò",
+    code: "DAIRY",
+    name: "Sữa và Sản phẩm từ sữa",
+    nameVi: "Sữa và Sản phẩm từ sữa",
   },
   {
     id: "00000000-0000-0000-0000-000000000003",
-    name: "Eggs (Trứng)",
-    nameVi: "Trứng gà / Trứng vịt",
+    code: "EGG",
+    name: "Trứng các loại",
+    nameVi: "Trứng các loại",
   },
   {
     id: "00000000-0000-0000-0000-000000000004",
-    name: "Tree Nuts (Hạt cây)",
-    nameVi: "Hạt điều, hạnh nhân, óc chó",
+    code: "TREE_NUTS",
+    name: "Hạt cây (Hạnh nhân, Óc chó, Hạt điều)",
+    nameVi: "Hạt cây (Hạnh nhân, Óc chó, Hạt điều)",
   },
   {
     id: "00000000-0000-0000-0000-000000000005",
-    name: "Soybeans (Đậu nành)",
-    nameVi: "Đậu nành & Chế phẩm",
+    code: "SOY",
+    name: "Đậu nành (Đậu hũ, Tương)",
+    nameVi: "Đậu nành (Đậu hũ, Tương)",
   },
   {
     id: "00000000-0000-0000-0000-000000000006",
-    name: "Wheat (Lúa mì / Gluten)",
-    nameVi: "Gluten / Bột mì",
+    code: "GLUTEN",
+    name: "Gluten (Lúa mì, Bột mì)",
+    nameVi: "Gluten (Lúa mì, Bột mì)",
   },
   {
     id: "00000000-0000-0000-0000-000000000007",
-    name: "Fish (Cá)",
-    nameVi: "Cá biển & Cá nước ngọt",
+    code: "FISH",
+    name: "Cá các loại",
+    nameVi: "Cá các loại",
   },
   {
     id: "00000000-0000-0000-0000-000000000008",
-    name: "Crustacean Shellfish (Hải sản có vỏ)",
-    nameVi: "Tôm, cua, ốc, nghêu, sò",
+    code: "CRUSTACEANS",
+    name: "Giáp xác (Tôm, Cua, Ghẹ)",
+    nameVi: "Giáp xác (Tôm, Cua, Ghẹ)",
   },
   {
     id: "00000000-0000-0000-0000-000000000009",
-    name: "Sesame (Vừng / Mè)",
-    nameVi: "Mè đen / Vừng",
+    code: "SESAME",
+    name: "Vừng (Mè)",
+    nameVi: "Vừng (Mè)",
+  },
+  {
+    id: "00000000-0000-0000-0000-000000000010",
+    code: "MOLLUSCS",
+    name: "Thân mềm (Ốc, Mực, Nghêu, Sò)",
+    nameVi: "Thân mềm (Ốc, Mực, Nghêu, Sò)",
+  },
+];
+
+export const COMMON_ALLERGIES: string[] = STANDARD_ALLERGENS.map(
+  (a) => a.nameVi,
+);
+
+export const STANDARD_CHRONIC_CONDITIONS: ChronicConditionResponse[] = [
+  {
+    id: "20000000-0000-0000-0000-000000000001",
+    code: "DIABETES_T2",
+    name: "Tiểu đường tuýp 2",
+    description:
+      "Đái tháo đường tuýp 2 - kiểm soát đường tinh luyện và chỉ số đường huyết",
+    isActive: true,
+  },
+  {
+    id: "20000000-0000-0000-0000-000000000002",
+    code: "DIABETES_T1",
+    name: "Tiểu đường tuýp 1",
+    description:
+      "Đái tháo đường phụ thuộc insulin - kiểm soát lượng đường hấp thu",
+    isActive: true,
+  },
+  {
+    id: "20000000-0000-0000-0000-000000000003",
+    code: "HYPERTENSION",
+    name: "Tăng huyết áp",
+    description:
+      "Huyết áp cao - khuyến nghị hạn chế natri và chất béo bão hòa",
+    isActive: true,
+  },
+  {
+    id: "20000000-0000-0000-0000-000000000004",
+    code: "GOUT",
+    name: "Bệnh Gút (Gout)",
+    description:
+      "Tăng axit uric máu - khuyến nghị hạn chế thực phẩm giàu purine",
+    isActive: true,
+  },
+  {
+    id: "20000000-0000-0000-0000-000000000005",
+    code: "CHRONIC_KIDNEY_DISEASE",
+    name: "Bệnh thận mạn tính",
+    description:
+      "Hỗ trợ theo dõi đạm và hạn chế thực phẩm nhiều kali/natri/phốt pho",
+    isActive: true,
   },
 ];
 

@@ -43,9 +43,7 @@ export type UserProfileResponse = {
   timezone: string;
   avatarUrl: string | null;
   role: string;
-  allergies?: string[];
-  provider?: string;
-  hasPassword?: boolean;
+  weightKg?: number | null;
 };
 
 export type AvatarResponse = {

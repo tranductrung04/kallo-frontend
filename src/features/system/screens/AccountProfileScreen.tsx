@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useFocusEffect } from "@react-navigation/native";
 
 import {
   ActivityIndicator,
@@ -68,31 +69,30 @@ import {
   updateAvatar,
   updateMe,
 } from "@/features/auth/api";
-import { useNutrition } from "@/features/nutrition/NutritionProvider";
+import { useActivity } from "@/features/activity";
 import { useOfflineSync } from "@/services/offline";
-import {
-  calculateBmi,
-  bmiCategory,
-  calculateBmr,
-  calculateTdee,
-} from "@/features/profile/utils/calculations";
+import { bmiCategory } from "@/features/profile/utils/calculations";
+import { computeWeightJourneyProgress } from "@/features/health-profile/utils/journeyProgress";
 import {
   saveHealthProfile,
   getHealthProfile,
+  recalculateHealthProfile,
   getSystemChronicConditions,
   getUserChronicConditions,
   updateUserChronicConditions,
   getUserAllergies,
   updateUserAllergies,
 } from "@/features/health-profile/api";
+import { getIngredientsApi } from "@/features/nutrition/foodApi";
+import type { IngredientResponse } from "@/features/nutrition/foodTypes";
 import {
   toBackendGender,
   toBackendActivityLevel,
   toBackendGoalType,
-  fromBackendGender,
   fromBackendActivityLevel,
   fromBackendGoalType,
   STANDARD_ALLERGENS,
+  STANDARD_CHRONIC_CONDITIONS,
   type HealthProfileRequestPayload,
   type HealthProfileResponse,
   type ChronicConditionResponse,
@@ -100,6 +100,42 @@ import {
   type UserAllergyResponse,
   type ActivityLevel,
 } from "@/features/health-profile/types";
+
+const APP_VERSION =
+  (require("../../../../app.json") as { expo?: { version?: string } })?.expo
+    ?.version || "1.0.0";
+
+const ACTIVITY_DESCRIPTION_MAP: Record<string, string> = {
+  SEDENTARY: "Ít vận động, chủ yếu ngồi làm việc",
+  LIGHTLY_ACTIVE: "Hoạt động nhẹ nhàng (1–3 ngày/tuần)",
+  MODERATELY_ACTIVE: "Vận động vừa phải (3–5 ngày/tuần)",
+  VERY_ACTIVE: "Vận động nhiều (6–7 ngày/tuần)",
+  EXTRA_ACTIVE: "Vận động cường độ cao mỗi ngày",
+};
+
+function computeAgeFromDob(dobStr: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dobStr.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const parsed = new Date(year, month - 1, day);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+  const today = new Date();
+  if (parsed >= today) return null;
+  let age = today.getFullYear() - year;
+  const mDiff = today.getMonth() - (month - 1);
+  if (mDiff < 0 || (mDiff === 0 && today.getDate() < day)) {
+    age -= 1;
+  }
+  return age;
+}
 
 WebBrowser.maybeCompleteAuthSession();
 
@@ -134,20 +170,14 @@ export function AccountProfileScreen({ navigation }: Props) {
   const theme = useTheme();
   const isDark = theme.scheme === "dark";
   const { signOut, user, refreshUser, isDemoMode } = useAuth();
-  const { state: nutritionState } = useNutrition();
-  const { isOnline, pendingCount, syncNow, toggleOnlineStatus } =
-    useOfflineSync();
+  const { updateStepGoal } = useActivity();
+  const { isOnline, syncNow } = useOfflineSync();
   const { showAlert, showConfirm } = useAlert();
   const root = navigation.getParent() as RootNavigation | undefined;
-
-  useEffect(() => {
-    void refreshUser();
-  }, [refreshUser]);
 
   // Modals state
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [showHealthMetricsModal, setShowHealthMetricsModal] = useState(false);
-  const [showCustomizeGoalsModal, setShowCustomizeGoalsModal] = useState(false);
   const [showEditNameModal, setShowEditNameModal] = useState(false);
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [showEditPhysicalModal, setShowEditPhysicalModal] = useState(false);
@@ -155,8 +185,9 @@ export function AccountProfileScreen({ navigation }: Props) {
   const [showAllergiesModal, setShowAllergiesModal] = useState(false);
 
   // User Profile State
-  const displayName = user?.displayName || "Nam";
   const email = user?.email || "";
+  const displayName =
+    user?.displayName?.trim() || (email ? email.split("@")[0] : "Người dùng");
   const [editDisplayName, setEditDisplayName] = useState("");
   const [deletePassword, setDeletePassword] = useState("");
   const [deleteLoading, setDeleteLoading] = useState(false);
@@ -195,27 +226,24 @@ export function AccountProfileScreen({ navigation }: Props) {
   useEffect(() => {
     setAvatarLoadFailed(false);
   }, [resolvedAvatarUri]);
-  const [age, setAge] = useState(22);
-  const [heightCm, setHeightCm] = useState(160);
-  const [weightKg, setWeightKg] = useState(60);
-  const [gender, setGender] = useState<"male" | "female">("male");
-  const [activityLevel, setActivityLevel] = useState<ActivityLevel>("moderate");
-
   // Backend Health Profile State
   const [profileData, setProfileData] = useState<HealthProfileResponse | null>(
     null,
   );
+  const [recalculating, setRecalculating] = useState(false);
 
   // Form states for Edit Physical Profile
   const [editGender, setEditGender] = useState<"male" | "female">("male");
-  const [editHeight, setEditHeight] = useState("160");
-  const [editWeight, setEditWeight] = useState("60");
+  const [editDob, setEditDob] = useState("");
+  const [editHeight, setEditHeight] = useState("");
+  const [editWeight, setEditWeight] = useState("");
   const [editGoal, setEditGoal] = useState<"lose" | "maintain" | "gain">(
     "maintain",
   );
-  const [editTargetWeight, setEditTargetWeight] = useState("60");
+  const [editTargetWeight, setEditTargetWeight] = useState("");
   const [editWeeklyRate, setEditWeeklyRate] = useState("0.5");
   const [editActivity, setEditActivity] = useState<ActivityLevel>("moderate");
+  const [editStepGoal, setEditStepGoal] = useState("");
   const [savingPhysical, setSavingPhysical] = useState(false);
 
   // Chronic conditions & allergies states
@@ -230,66 +258,65 @@ export function AccountProfileScreen({ navigation }: Props) {
   );
   const [savingConditions, setSavingConditions] = useState(false);
 
+  const [systemAllergens, setSystemAllergens] = useState<IngredientResponse[]>(
+    [],
+  );
   const [userAllergies, setUserAllergies] = useState<UserAllergyResponse[]>([]);
   const [selectedAllergyIds, setSelectedAllergyIds] = useState<string[]>([]);
   const [savingAllergies, setSavingAllergies] = useState(false);
 
-  const applyProfileData = (p: any) => {
-    if (!p) return;
-    setProfileData(p);
-    if (p.age) setAge(Number(p.age));
-    if (p.heightCm) {
-      setHeightCm(Number(p.heightCm));
-      setEditHeight(String(p.heightCm));
-    }
-    if (p.weightKg) {
-      setWeightKg(Number(p.weightKg));
-      setEditWeight(String(p.weightKg));
-    }
-    if (p.gender) {
-      const g =
-        p.gender === "female" || p.gender === "FEMALE" ? "female" : "male";
-      setGender(g);
-      setEditGender(g);
-    }
-    if (p.activityLevel) {
-      const act = fromBackendActivityLevel(p.activityLevel);
-      setActivityLevel(act);
-      setEditActivity(act);
-    }
-    if (p.goalType) {
-      const gType = fromBackendGoalType(p.goalType);
-      setEditGoal(gType);
-    }
-    if (p.targetWeightKg) {
-      setEditTargetWeight(String(p.targetWeightKg));
-    }
-    if (p.weeklyRateKg !== undefined && p.weeklyRateKg !== null) {
-      setEditWeeklyRate(String(p.weeklyRateKg));
-    }
-    if (p.dailyCalorieGoal) setTargetCalories(Math.round(p.dailyCalorieGoal));
-
-    // Handle macros from response
-    if (p.macronutrients) {
-      const {
-        proteinGrams: pG,
-        carbGrams: cG,
-        fatGrams: fG,
-      } = p.macronutrients;
-      const totalKcal = p.dailyCalorieGoal || pG * 4 + cG * 4 + fG * 9;
-      if (totalKcal > 0) {
-        setProteinPercent(Math.round(((pG * 4) / totalKcal) * 100));
-        setCarbsPercent(Math.round(((cG * 4) / totalKcal) * 100));
-        setFatPercent(Math.round(((fG * 9) / totalKcal) * 100));
+  const applyProfileData = useCallback(
+    (p: HealthProfileResponse | null) => {
+      if (!p) return;
+      setProfileData(p);
+      if (p.stepGoal != null && Number(p.stepGoal) > 0) {
+        updateStepGoal(Number(p.stepGoal));
       }
-    }
+    },
+    [updateStepGoal],
+  );
+
+  const openEditPhysicalModal = () => {
+    const g =
+      profileData?.gender === "FEMALE" ? "female" : "male";
+    const dobVal = profileData?.dob || profileData?.birthDate || "";
+    const gType = fromBackendGoalType(profileData?.goalType);
+    setEditGender(g);
+    setEditDob(dobVal);
+    setEditHeight(
+      profileData?.heightCm != null ? String(profileData.heightCm) : "",
+    );
+    setEditWeight(
+      profileData?.weightKg != null ? String(profileData.weightKg) : "",
+    );
+    setEditActivity(fromBackendActivityLevel(profileData?.activityLevel));
+    setEditGoal(gType);
+    setEditTargetWeight(
+      profileData?.targetWeightKg != null
+        ? String(profileData.targetWeightKg)
+        : profileData?.weightKg != null
+          ? String(profileData.weightKg)
+          : "",
+    );
+    setEditWeeklyRate(
+      profileData?.weeklyRateKg != null && Number(profileData.weeklyRateKg) > 0
+        ? String(profileData.weeklyRateKg)
+        : "0.5",
+    );
+    setEditStepGoal(
+      profileData?.stepGoal != null ? String(profileData.stepGoal) : "",
+    );
+    setShowEditPhysicalModal(true);
   };
 
-  const loadData = async () => {
+  const loadData = useCallback(async () => {
     try {
       const raw = await AsyncStorage.getItem("@kallo/health-profile");
       if (raw) {
-        applyProfileData(JSON.parse(raw));
+        const parsed = JSON.parse(raw) as HealthProfileResponse;
+        if (!parsed?.userId || !user?.id || parsed.userId === user.id) {
+          applyProfileData(parsed);
+        }
       }
       const fresh = await getHealthProfile().catch(() => null);
       if (fresh) {
@@ -304,43 +331,155 @@ export function AccountProfileScreen({ navigation }: Props) {
     }
 
     try {
-      const [sys, userConds, userAllerg] = await Promise.all([
+      const [sys, userConds, userAllerg, sysAllergens] = await Promise.all([
         getSystemChronicConditions().catch(() => []),
         getUserChronicConditions().catch(() => []),
         getUserAllergies().catch(() => []),
+        getIngredientsApi({ allergenOnly: true }).catch(() => []),
       ]);
       setSystemConditions(sys || []);
       setUserConditions(userConds || []);
       setSelectedConditionIds((userConds || []).map((c) => c.conditionId));
       setUserAllergies(userAllerg || []);
       setSelectedAllergyIds((userAllerg || []).map((a) => a.ingredientId));
+      setSystemAllergens(sysAllergens || []);
     } catch {
       // ignore
     }
-  };
+  }, [applyProfileData, user?.id]);
 
-  useEffect(() => {
-    void loadData();
-  }, []);
-
-  // Nutrition goals & Macro State
-  const [targetCalories, setTargetCalories] = useState(1794);
-  const [proteinPercent, setProteinPercent] = useState(20);
-  const [carbsPercent, setCarbsPercent] = useState(50);
-  const [fatPercent, setFatPercent] = useState(30);
-
-  // Calculated grams
-  const proteinGrams = Math.round(
-    (targetCalories * (proteinPercent / 100)) / 4,
+  useFocusEffect(
+    useCallback(() => {
+      void refreshUser();
+      void loadData();
+    }, [refreshUser, loadData]),
   );
-  const carbsGrams = Math.round((targetCalories * (carbsPercent / 100)) / 4);
-  const fatGrams = Math.round((targetCalories * (fatPercent / 100)) / 9);
 
-  // Health calculations (BMI, BMR, TDEE)
-  const bmiVal = calculateBmi(weightKg, heightCm);
-  const bmiDesc = bmiCategory(bmiVal);
-  const bmrVal = Math.round(calculateBmr(gender, weightKg, heightCm, age));
-  const tdeeVal = Math.round(calculateTdee(bmrVal, activityLevel));
+  // Derived profile metrics directly from DB response (zero client-side distortion)
+  const age = profileData?.age != null ? Number(profileData.age) : null;
+  const heightCm =
+    profileData?.heightCm != null ? Number(profileData.heightCm) : null;
+  const baselineWeightKg =
+    profileData?.weightKg != null ? Number(profileData.weightKg) : null;
+  const currentWeightKg =
+    profileData?.latestLoggedWeightKg != null
+      ? Number(profileData.latestLoggedWeightKg)
+      : baselineWeightKg ??
+      (user?.weightKg != null ? Number(user.weightKg) : null);
+  const targetWeightKg =
+    profileData?.targetWeightKg != null
+      ? Number(profileData.targetWeightKg)
+      : null;
+  const weeklyRateKg =
+    profileData?.weeklyRateKg != null ? Number(profileData.weeklyRateKg) : 0;
+
+  // Nutrition goals & exact DB Macro grams
+  const targetCalories =
+    profileData?.dailyCalorieGoal != null
+      ? Math.round(Number(profileData.dailyCalorieGoal))
+      : 0;
+  const rawProteinGrams = Number(
+    profileData?.macronutrients?.proteinGrams ?? profileData?.proteinGoalG ?? 0,
+  );
+  const rawCarbsGrams = Number(
+    profileData?.macronutrients?.carbGrams ?? profileData?.carbsGoalG ?? 0,
+  );
+  const rawFatGrams = Number(
+    profileData?.macronutrients?.fatGrams ?? profileData?.fatGoalG ?? 0,
+  );
+
+  const proteinGrams = Math.round(rawProteinGrams);
+  const carbsGrams = Math.round(rawCarbsGrams);
+  const fatGrams = Math.round(rawFatGrams);
+
+  const macroTotalKcal =
+    rawProteinGrams * 4 + rawCarbsGrams * 4 + rawFatGrams * 9;
+  const proteinPercent =
+    macroTotalKcal > 0
+      ? Math.round(((rawProteinGrams * 4) / macroTotalKcal) * 100)
+      : 0;
+  const fatPercent =
+    macroTotalKcal > 0
+      ? Math.round(((rawFatGrams * 9) / macroTotalKcal) * 100)
+      : 0;
+  const carbsPercent =
+    macroTotalKcal > 0
+      ? Math.max(0, 100 - proteinPercent - fatPercent)
+      : 0;
+
+  // Health metrics directly from DB
+  const bmiVal = profileData?.bmi != null ? Number(profileData.bmi) : null;
+  const bmiDesc = bmiVal != null ? bmiCategory(bmiVal) : "--";
+  const bmrVal =
+    profileData?.bmr != null ? Math.round(Number(profileData.bmr)) : null;
+  const tdeeVal =
+    profileData?.tdee != null ? Math.round(Number(profileData.tdee)) : null;
+  const waterGoalMl =
+    profileData?.waterGoalMl != null
+      ? Math.round(Number(profileData.waterGoalMl))
+      : profileData?.waterLiters != null
+        ? Math.round(Number(profileData.waterLiters) * 1000)
+        : null;
+  const stepGoalVal =
+    profileData?.stepGoal != null ? Number(profileData.stepGoal) : null;
+  const activityDescription =
+    (profileData?.activityLevel &&
+      ACTIVITY_DESCRIPTION_MAP[profileData.activityLevel]) ||
+    "Dựa trên mức độ vận động đã thiết lập";
+
+  // Journey card state driven by DB goalType, weightKg, latestLoggedWeightKg, targetWeightKg
+  const journeyInfo = useMemo(
+    () =>
+      computeWeightJourneyProgress({
+        goalType: profileData?.goalType,
+        baselineWeightKg,
+        currentWeightKg,
+        targetWeightKg,
+        weeklyRateKg,
+      }),
+    [
+      profileData?.goalType,
+      baselineWeightKg,
+      currentWeightKg,
+      targetWeightKg,
+      weeklyRateKg,
+    ],
+  );
+
+  const journeyAccentColor =
+    journeyInfo.tone === "success"
+      ? theme.colors.quickScanner
+      : journeyInfo.tone === "warning"
+        ? theme.colors.macroFats
+        : journeyInfo.tone === "danger"
+          ? theme.colors.macroProtein
+          : journeyInfo.tone === "neutral"
+            ? theme.colors.textSecondary
+            : theme.colors.brandPrimary;
+
+  const displayedAllergens = useMemo(() => {
+    const base =
+      systemAllergens.length > 0
+        ? systemAllergens.map((item) => ({
+          id: item.id,
+          name: item.name,
+          code: item.code || "",
+        }))
+        : STANDARD_ALLERGENS.map((item) => ({
+          id: item.id,
+          name: item.nameVi,
+          code: item.code,
+        }));
+    const existingIds = new Set(base.map((b) => b.id));
+    const extras = userAllergies
+      .filter((a) => !existingIds.has(a.ingredientId))
+      .map((a) => ({
+        id: a.ingredientId,
+        name: a.name,
+        code: "",
+      }));
+    return [...base, ...extras];
+  }, [systemAllergens, userAllergies]);
 
   // SVG Segmented Ring Dimensions
   const ringSize = 130;
@@ -536,58 +675,32 @@ export function AccountProfileScreen({ navigation }: Props) {
     }
   };
 
-  const handleSaveGoals = async () => {
-    if (proteinPercent + carbsPercent + fatPercent !== 100) {
-      showAlert({
-        title: "Chưa cân bằng tỷ lệ",
-        message: "Tổng tỷ lệ % của Đạm, Carb và Béo phải bằng đúng 100%.",
-        variant: "warning",
-      });
-      return;
-    }
+  const handleRecalculateProfile = async () => {
+    setRecalculating(true);
     try {
-      const raw = await AsyncStorage.getItem("@kallo/health-profile");
-      if (raw) {
-        const existing = JSON.parse(raw);
-        if (existing.gender && (existing.dob || existing.birthDate)) {
-          const birthDateVal = existing.dob || existing.birthDate;
-          const isMaintain =
-            toBackendGoalType(existing.goalType) === "MAINTAIN_WEIGHT";
-          const updatePayload: HealthProfileRequestPayload = {
-            gender: toBackendGender(existing.gender),
-            dob: birthDateVal,
-            birthDate: birthDateVal,
-            heightCm: existing.heightCm || heightCm,
-            weightKg: existing.weightKg || weightKg,
-            activityLevel: toBackendActivityLevel(existing.activityLevel),
-            goalType: toBackendGoalType(existing.goalType),
-            targetWeightKg: isMaintain ? null : existing.targetWeightKg,
-            weeklyRateKg: isMaintain ? 0.0 : existing.weeklyRateKg,
-            customProteinPct: proteinPercent,
-            customCarbsPct: carbsPercent,
-            customFatPct: fatPercent,
-            customWaterGoalMl: (existing.weightKg || weightKg) * 35,
-            allergies: existing.allergies,
-          };
-          const updated = await saveHealthProfile(updatePayload);
-          await AsyncStorage.setItem(
-            "@kallo/health-profile",
-            JSON.stringify({ ...existing, ...updated }),
-          );
-          if (updated.dailyCalorieGoal) {
-            setTargetCalories(updated.dailyCalorieGoal);
-          }
-        }
-      }
-    } catch {
-      // Backend sync fallback
+      const updated = await recalculateHealthProfile();
+      applyProfileData(updated);
+      await AsyncStorage.setItem(
+        "@kallo/health-profile",
+        JSON.stringify(updated),
+      );
+      showAlert({
+        variant: "success",
+        title: "Đã cập nhật mục tiêu",
+        message:
+          updated.goalAdvice === "TARGET_REACHED"
+            ? "Chúc mừng bạn đã đạt mục tiêu cân nặng! Mục tiêu đã chuyển sang Duy trì cân nặng."
+            : "TDEE và mục tiêu dinh dưỡng đã được tính lại theo cân nặng mới nhất.",
+      });
+    } catch (err) {
+      showAlert({
+        variant: "danger",
+        title: "Lỗi tính lại mục tiêu",
+        message: getApiErrorMessage(err),
+      });
+    } finally {
+      setRecalculating(false);
     }
-    setShowCustomizeGoalsModal(false);
-    showAlert({
-      title: "Cập nhật thành công!",
-      message: "Mục tiêu dinh dưỡng của bạn đã được cập nhật.",
-      variant: "success",
-    });
   };
 
   const handleSavePhysicalProfile = async () => {
@@ -595,6 +708,18 @@ export function AccountProfileScreen({ navigation }: Props) {
     const w = parseFloat(editWeight);
     const targetW = parseFloat(editTargetWeight);
     const rate = parseFloat(editWeeklyRate);
+    const dobTrimmed = editDob.trim();
+    const computedAge = computeAgeFromDob(dobTrimmed);
+
+    if (computedAge === null || computedAge < 13 || computedAge > 120) {
+      showAlert({
+        variant: "danger",
+        title: "Ngày sinh không hợp lệ",
+        message:
+          "Vui lòng nhập ngày sinh theo định dạng YYYY-MM-DD (tuổi từ 13 đến 120).",
+      });
+      return;
+    }
 
     if (isNaN(h) || h < 50 || h > 250) {
       showAlert({
@@ -613,7 +738,21 @@ export function AccountProfileScreen({ navigation }: Props) {
       return;
     }
 
-    if (age < 18 && editGoal !== "maintain") {
+    let parsedStepGoal: number | null = null;
+    if (editStepGoal.trim()) {
+      const sGoal = Number(editStepGoal.trim());
+      if (!Number.isInteger(sGoal) || sGoal < 1000 || sGoal > 100000) {
+        showAlert({
+          variant: "danger",
+          title: "Lỗi",
+          message: "Mục tiêu số bước phải là số nguyên từ 1.000 đến 100.000.",
+        });
+        return;
+      }
+      parsedStepGoal = sGoal;
+    }
+
+    if (computedAge < 18 && editGoal !== "maintain") {
       showAlert({
         variant: "danger",
         title: "Quy chuẩn an toàn y sinh",
@@ -662,20 +801,19 @@ export function AccountProfileScreen({ navigation }: Props) {
 
     setSavingPhysical(true);
     try {
-      const computedDob =
-        profileData?.dob || `${new Date().getFullYear() - age}-01-01`;
       const isMaintain = editGoal === "maintain";
 
       const payload: HealthProfileRequestPayload = {
         gender: toBackendGender(editGender),
-        dob: computedDob,
-        birthDate: computedDob,
+        dob: dobTrimmed,
+        birthDate: dobTrimmed,
         heightCm: h,
         weightKg: w,
         activityLevel: toBackendActivityLevel(editActivity),
         goalType: toBackendGoalType(editGoal),
         targetWeightKg: isMaintain ? null : targetW,
         weeklyRateKg: isMaintain ? 0.0 : rate,
+        ...(parsedStepGoal !== null ? { stepGoal: parsedStepGoal } : {}),
       };
 
       const updated = await saveHealthProfile(payload);
@@ -891,7 +1029,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               >
                 <CalendarIcon size={14} color={theme.colors.textSecondary} />
                 <AppText variant="caption" color={theme.colors.textSecondary}>
-                  {age} tuổi
+                  {age != null ? `${age} tuổi` : "-- tuổi"}
                 </AppText>
               </View>
             </View>
@@ -907,7 +1045,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               >
                 <FootprintsIcon size={14} color={theme.colors.textSecondary} />
                 <AppText variant="caption" color={theme.colors.textSecondary}>
-                  {heightCm} cm
+                  {heightCm != null ? `${heightCm} cm` : "-- cm"}
                 </AppText>
               </View>
             </View>
@@ -923,7 +1061,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               >
                 <ScaleIcon size={14} color={theme.colors.textSecondary} />
                 <AppText variant="caption" color={theme.colors.textSecondary}>
-                  {weightKg} kg
+                  {currentWeightKg != null ? `${currentWeightKg} kg` : "-- kg"}
                 </AppText>
               </View>
             </View>
@@ -957,7 +1095,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                   borderColor: theme.colors.brandAction,
                 },
               ]}
-              onPress={() => setShowEditPhysicalModal(true)}
+              onPress={openEditPhysicalModal}
             />
 
             <AppButton
@@ -975,7 +1113,12 @@ export function AccountProfileScreen({ navigation }: Props) {
                       : theme.colors.surfaceBorder,
                 },
               ]}
-              onPress={() => setShowChronicModal(true)}
+              onPress={() => {
+                setSelectedConditionIds(
+                  userConditions.map((c) => c.conditionId),
+                );
+                setShowChronicModal(true);
+              }}
             />
 
             <AppButton
@@ -993,7 +1136,12 @@ export function AccountProfileScreen({ navigation }: Props) {
                       : theme.colors.surfaceBorder,
                 },
               ]}
-              onPress={() => setShowAllergiesModal(true)}
+              onPress={() => {
+                setSelectedAllergyIds(
+                  userAllergies.map((a) => a.ingredientId),
+                );
+                setShowAllergiesModal(true);
+              }}
             />
           </View>
         </View>
@@ -1024,7 +1172,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               align="center"
               style={styles.journeyTitle}
             >
-              Bạn đang duy trì cân nặng rất tốt!
+              {journeyInfo.title}
             </AppText>
             <AppText
               variant="caption"
@@ -1032,49 +1180,96 @@ export function AccountProfileScreen({ navigation }: Props) {
               align="center"
               style={styles.journeySubtitle}
             >
-              Cập nhật lại cân nặng để xem tiến trình
+              {journeyInfo.subtitle}
             </AppText>
+            {profileData?.rateClamped ? (
+              <AppText
+                variant="caption"
+                color={theme.colors.macroFats}
+                align="center"
+              >
+                Tốc độ đã được giới hạn an toàn theo cân nặng hiện tại.
+              </AppText>
+            ) : null}
 
             {/* Visual Weight Slider Bar */}
-            <View style={styles.weightTrackContainer}>
-              <View
-                style={[
-                  styles.weightTrackBg,
-                  {
-                    backgroundColor: isDark
-                      ? "rgba(255,255,255,0.08)"
-                      : "#E4E0F0",
-                  },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.weightTrackFill,
-                    { backgroundColor: theme.colors.brandPrimary },
-                  ]}
-                />
+            {journeyInfo.showTrack ? (
+              <View style={styles.weightTrackContainer}>
+                <View style={styles.weightTrackBarWrap}>
+                  <View
+                    style={[
+                      styles.weightTrackBg,
+                      {
+                        backgroundColor: isDark
+                          ? "rgba(255,255,255,0.08)"
+                          : "#E4E0F0",
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.weightTrackFill,
+                        journeyInfo.isCenteredTrack
+                          ? {
+                            position: "absolute",
+                            left: `${Math.min(50, journeyInfo.dotPct)}%`,
+                            width: `${Math.abs(journeyInfo.dotPct - 50)}%`,
+                            backgroundColor: journeyAccentColor,
+                          }
+                          : {
+                            width: `${journeyInfo.fillPct}%`,
+                            backgroundColor: journeyAccentColor,
+                          },
+                      ]}
+                    />
+                  </View>
+                  {journeyInfo.isCenteredTrack ? (
+                    <View
+                      style={[
+                        styles.weightCenterTick,
+                        { backgroundColor: theme.colors.textSecondary },
+                      ]}
+                    />
+                  ) : null}
+                  <View
+                    style={[
+                      styles.weightIndicatorDot,
+                      {
+                        borderColor: journeyAccentColor,
+                        left: `${journeyInfo.dotPct}%`,
+                      },
+                    ]}
+                  >
+                    <View
+                      style={[
+                        styles.weightIndicatorInner,
+                        { backgroundColor: journeyAccentColor },
+                      ]}
+                    />
+                  </View>
+                </View>
+                <View style={styles.weightTrackLabelsRow}>
+                  <AppText variant="caption" color={theme.colors.textSecondary}>
+                    {journeyInfo.leftLabel}
+                  </AppText>
+                  <AppText
+                    variant="labelMd"
+                    color={
+                      journeyInfo.tone === "danger" ||
+                        journeyInfo.tone === "warning" ||
+                        journeyInfo.tone === "success"
+                        ? journeyAccentColor
+                        : theme.colors.textPrimary
+                    }
+                  >
+                    {journeyInfo.centerLabel}
+                  </AppText>
+                  <AppText variant="caption" color={theme.colors.textSecondary}>
+                    {journeyInfo.rightLabel}
+                  </AppText>
+                </View>
               </View>
-              <View
-                style={[
-                  styles.weightIndicatorDot,
-                  { borderColor: theme.colors.brandPrimary },
-                ]}
-              >
-                <View
-                  style={[
-                    styles.weightIndicatorInner,
-                    { backgroundColor: theme.colors.brandPrimary },
-                  ]}
-                />
-              </View>
-              <AppText
-                variant="labelMd"
-                color={theme.colors.textPrimary}
-                style={styles.weightIndicatorLabel}
-              >
-                {weightKg} kg
-              </AppText>
-            </View>
+            ) : null}
           </AppCard>
         </View>
 
@@ -1103,41 +1298,47 @@ export function AccountProfileScreen({ navigation }: Props) {
                     fill="none"
                   />
                   {/* Protein Arc (Red / Coral) */}
-                  <Circle
-                    cx={ringSize / 2}
-                    cy={ringSize / 2}
-                    r={radius}
-                    stroke={theme.colors.macroProtein}
-                    strokeWidth={strokeWidth}
-                    fill="none"
-                    strokeDasharray={`${proteinLength - 2} ${circumference}`}
-                    strokeDashoffset={proteinOffset}
-                    strokeLinecap="round"
-                  />
+                  {proteinLength > 0 && (
+                    <Circle
+                      cx={ringSize / 2}
+                      cy={ringSize / 2}
+                      r={radius}
+                      stroke={theme.colors.macroProtein}
+                      strokeWidth={strokeWidth}
+                      fill="none"
+                      strokeDasharray={`${Math.max(0, proteinLength - 2)} ${circumference}`}
+                      strokeDashoffset={proteinOffset}
+                      strokeLinecap="round"
+                    />
+                  )}
                   {/* Carbs Arc (Blue / Cobalt) */}
-                  <Circle
-                    cx={ringSize / 2}
-                    cy={ringSize / 2}
-                    r={radius}
-                    stroke={theme.colors.macroCarbs}
-                    strokeWidth={strokeWidth}
-                    fill="none"
-                    strokeDasharray={`${carbsLength - 2} ${circumference}`}
-                    strokeDashoffset={carbsOffset}
-                    strokeLinecap="round"
-                  />
+                  {carbsLength > 0 && (
+                    <Circle
+                      cx={ringSize / 2}
+                      cy={ringSize / 2}
+                      r={radius}
+                      stroke={theme.colors.macroCarbs}
+                      strokeWidth={strokeWidth}
+                      fill="none"
+                      strokeDasharray={`${Math.max(0, carbsLength - 2)} ${circumference}`}
+                      strokeDashoffset={carbsOffset}
+                      strokeLinecap="round"
+                    />
+                  )}
                   {/* Fat Arc (Yellow / Amber) */}
-                  <Circle
-                    cx={ringSize / 2}
-                    cy={ringSize / 2}
-                    r={radius}
-                    stroke={theme.colors.macroFats}
-                    strokeWidth={strokeWidth}
-                    fill="none"
-                    strokeDasharray={`${fatLength - 2} ${circumference}`}
-                    strokeDashoffset={fatOffset}
-                    strokeLinecap="round"
-                  />
+                  {fatLength > 0 && (
+                    <Circle
+                      cx={ringSize / 2}
+                      cy={ringSize / 2}
+                      r={radius}
+                      stroke={theme.colors.macroFats}
+                      strokeWidth={strokeWidth}
+                      fill="none"
+                      strokeDasharray={`${Math.max(0, fatLength - 2)} ${circumference}`}
+                      strokeDashoffset={fatOffset}
+                      strokeLinecap="round"
+                    />
+                  )}
                 </Svg>
 
                 {/* Center of Ring: Flame + Calorie Number */}
@@ -1147,7 +1348,9 @@ export function AccountProfileScreen({ navigation }: Props) {
                     variant="headlineSm"
                     style={styles.calorieNumberText}
                   >
-                    {targetCalories.toLocaleString("vi-VN")}
+                    {targetCalories > 0
+                      ? targetCalories.toLocaleString("vi-VN")
+                      : "--"}
                   </AppText>
                 </View>
               </View>
@@ -1201,11 +1404,44 @@ export function AccountProfileScreen({ navigation }: Props) {
               </View>
             </View>
 
+            {profileData?.recalculationRecommended ? (
+              <View
+                style={[
+                  styles.recalcBanner,
+                  {
+                    backgroundColor: isDark ? "#2A1F4D" : "#F3E8FF",
+                    borderColor: theme.colors.brandPrimary,
+                  },
+                ]}
+              >
+                <AppText
+                  variant="caption"
+                  color={theme.colors.textPrimary}
+                  style={{ flex: 1, lineHeight: 18 }}
+                >
+                  Cân nặng mới nhất (
+                  {profileData.latestLoggedWeightKg ?? currentWeightKg} kg) làm
+                  thay đổi mức năng lượng đề xuất
+                  {profileData.recommendedDailyCalorieGoal
+                    ? ` (~${Math.round(Number(profileData.recommendedDailyCalorieGoal)).toLocaleString("vi-VN")} kcal/ngày)`
+                    : ""}
+                  .
+                </AppText>
+                <AppButton
+                  label="Tính lại"
+                  variant="primary"
+                  loading={recalculating}
+                  onPress={handleRecalculateProfile}
+                  style={{ minHeight: 36, paddingHorizontal: 14 }}
+                />
+              </View>
+            ) : null}
+
             {/* Bottom Button inside Macro Card */}
             <AppButton
               label="Tuỳ chỉnh mục tiêu"
               variant="outline"
-              onPress={() => setShowCustomizeGoalsModal(true)}
+              onPress={openEditPhysicalModal}
               style={styles.customizeGoalBtn}
             />
           </AppCard>
@@ -1487,10 +1723,7 @@ export function AccountProfileScreen({ navigation }: Props) {
             kallo
           </AppText>
           <AppText variant="caption" color={theme.colors.textSecondary}>
-            Phiên bản: 1.0.0 (52)
-          </AppText>
-          <AppText variant="caption" color={theme.colors.textSecondary}>
-            Mã thiết bị: kallo-rn-android-77a4c
+            Phiên bản: {APP_VERSION}
           </AppText>
           <AppText
             variant="caption"
@@ -1756,7 +1989,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                   Chỉ số khối cơ thể (BMI)
                 </AppText>
                 <AppText variant="headlineSm" color={theme.colors.brandPrimary}>
-                  {bmiVal.toFixed(1)} — {bmiDesc}
+                  {bmiVal != null ? `${bmiVal.toFixed(1)} — ${bmiDesc}` : "--"}
                 </AppText>
                 <AppText variant="caption" color={theme.colors.textSecondary}>
                   Khuyến nghị người châu Á: 18.5 - 22.9
@@ -1768,7 +2001,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                   Năng lượng chuyển hoá cơ bản (BMR)
                 </AppText>
                 <AppText variant="headlineSm" color={theme.colors.macroCarbs}>
-                  {bmrVal} kcal/ngày
+                  {bmrVal != null ? `${bmrVal} kcal/ngày` : "--"}
                 </AppText>
                 <AppText variant="caption" color={theme.colors.textSecondary}>
                   Năng lượng cơ thể tiêu thụ khi nghỉ ngơi hoàn toàn
@@ -1780,10 +2013,10 @@ export function AccountProfileScreen({ navigation }: Props) {
                   Tổng năng lượng tiêu hao (TDEE)
                 </AppText>
                 <AppText variant="headlineSm" color={theme.colors.macroFats}>
-                  {tdeeVal} kcal/ngày
+                  {tdeeVal != null ? `${tdeeVal} kcal/ngày` : "--"}
                 </AppText>
                 <AppText variant="caption" color={theme.colors.textSecondary}>
-                  Bao gồm hoạt động nhẹ và sinh hoạt thường nhật
+                  {activityDescription}
                 </AppText>
               </View>
 
@@ -1792,10 +2025,21 @@ export function AccountProfileScreen({ navigation }: Props) {
                   Mục tiêu nước mỗi ngày
                 </AppText>
                 <AppText variant="headlineSm" color={theme.colors.water}>
-                  {weightKg * 35} ml
+                  {waterGoalMl != null ? `${waterGoalMl} ml` : "--"}
                 </AppText>
                 <AppText variant="caption" color={theme.colors.textSecondary}>
                   Tiêu chuẩn 35 ml trên mỗi kg cân nặng
+                </AppText>
+              </View>
+
+              <View style={styles.metricModalCard}>
+                <AppText variant="caption" color={theme.colors.textSecondary}>
+                  Mục tiêu số bước mỗi ngày
+                </AppText>
+                <AppText variant="headlineSm" color={theme.colors.quickScanner}>
+                  {stepGoalVal != null
+                    ? `${stepGoalVal.toLocaleString("vi-VN")} bước/ngày`
+                    : "Chưa thiết lập"}
                 </AppText>
               </View>
             </View>
@@ -1809,178 +2053,7 @@ export function AccountProfileScreen({ navigation }: Props) {
         </View>
       </Modal>
 
-      {/* ── 3. Customize Goals Modal (Tuỳ chỉnh mục tiêu) ─────────────── */}
-      <Modal
-        visible={showCustomizeGoalsModal}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setShowCustomizeGoalsModal(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalContent,
-              { backgroundColor: theme.colors.surfaceMid },
-            ]}
-          >
-            <View style={styles.modalHeaderRow}>
-              <AppText variant="headlineSm">
-                Tuỳ chỉnh mục tiêu dinh dưỡng
-              </AppText>
-              <TouchableOpacity
-                onPress={() => setShowCustomizeGoalsModal(false)}
-              >
-                <CloseXIcon size={20} color={theme.colors.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.customizeGoalSection}>
-              {/* Calorie stepper */}
-              <View style={styles.goalAdjustRow}>
-                <AppText variant="labelLg">Mục tiêu Calo hàng ngày:</AppText>
-                <View style={styles.stepperWrap}>
-                  <TouchableOpacity
-                    style={styles.stepperBtn}
-                    onPress={() =>
-                      setTargetCalories((c) => Math.max(1200, c - 50))
-                    }
-                  >
-                    <AppText variant="headlineSm">-</AppText>
-                  </TouchableOpacity>
-                  <AppText variant="headlineSm" style={styles.stepperVal}>
-                    {targetCalories}
-                  </AppText>
-                  <TouchableOpacity
-                    style={styles.stepperBtn}
-                    onPress={() =>
-                      setTargetCalories((c) => Math.min(3500, c + 50))
-                    }
-                  >
-                    <AppText variant="headlineSm">+</AppText>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Macro ratios */}
-              <View style={styles.macroAdjustSection}>
-                <AppText variant="labelLg" style={styles.macroAdjustTitle}>
-                  Phân bổ 3 nhóm chất (Tổng:{" "}
-                  {proteinPercent + carbsPercent + fatPercent}%):
-                </AppText>
-
-                {/* Protein */}
-                <View style={styles.macroAdjustRow}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                    }}
-                  >
-                    <LightningIcon
-                      size={14}
-                      color={theme.colors.macroProtein}
-                    />
-                    <AppText variant="bodyMd" color={theme.colors.macroProtein}>
-                      Chất đạm: {proteinPercent}% ({proteinGrams}g)
-                    </AppText>
-                  </View>
-                  <View style={styles.stepperSmallWrap}>
-                    <TouchableOpacity
-                      style={styles.stepperSmallBtn}
-                      onPress={() =>
-                        setProteinPercent((p) => Math.max(10, p - 5))
-                      }
-                    >
-                      <AppText>-</AppText>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.stepperSmallBtn}
-                      onPress={() =>
-                        setProteinPercent((p) => Math.min(50, p + 5))
-                      }
-                    >
-                      <AppText>+</AppText>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Carbs */}
-                <View style={styles.macroAdjustRow}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                    }}
-                  >
-                    <WheatIcon size={14} color={theme.colors.macroCarbs} />
-                    <AppText variant="bodyMd" color={theme.colors.macroCarbs}>
-                      Đường bột: {carbsPercent}% ({carbsGrams}g)
-                    </AppText>
-                  </View>
-                  <View style={styles.stepperSmallWrap}>
-                    <TouchableOpacity
-                      style={styles.stepperSmallBtn}
-                      onPress={() =>
-                        setCarbsPercent((c) => Math.max(10, c - 5))
-                      }
-                    >
-                      <AppText>-</AppText>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.stepperSmallBtn}
-                      onPress={() =>
-                        setCarbsPercent((c) => Math.min(70, c + 5))
-                      }
-                    >
-                      <AppText>+</AppText>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Fat */}
-                <View style={styles.macroAdjustRow}>
-                  <View
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 6,
-                    }}
-                  >
-                    <DropletIcon size={14} color={theme.colors.macroFats} />
-                    <AppText variant="bodyMd" color={theme.colors.macroFats}>
-                      Chất béo: {fatPercent}% ({fatGrams}g)
-                    </AppText>
-                  </View>
-                  <View style={styles.stepperSmallWrap}>
-                    <TouchableOpacity
-                      style={styles.stepperSmallBtn}
-                      onPress={() => setFatPercent((f) => Math.max(10, f - 5))}
-                    >
-                      <AppText>-</AppText>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                      style={styles.stepperSmallBtn}
-                      onPress={() => setFatPercent((f) => Math.min(50, f + 5))}
-                    >
-                      <AppText>+</AppText>
-                    </TouchableOpacity>
-                  </View>
-                </View>
-              </View>
-            </View>
-
-            <AppButton
-              label="Lưu mục tiêu"
-              variant="primary"
-              onPress={handleSaveGoals}
-            />
-          </View>
-        </View>
-      </Modal>
-
-      {/* ── 4. Edit Display Name Modal ─────────────────────────────────── */}
+      {/* ── 3. Edit Display Name Modal ─────────────────────────────────── */}
       <Modal
         visible={showEditNameModal}
         transparent
@@ -2230,7 +2303,7 @@ export function AccountProfileScreen({ navigation }: Props) {
                           : theme.colors.textPrimary,
                     }}
                   >
-                    Nam (MALE)
+                    Nam
                   </AppText>
                 </TouchableOpacity>
                 <TouchableOpacity
@@ -2260,9 +2333,21 @@ export function AccountProfileScreen({ navigation }: Props) {
                           : theme.colors.textPrimary,
                     }}
                   >
-                    Nữ (FEMALE)
+                    Nữ
                   </AppText>
                 </TouchableOpacity>
+              </View>
+
+              {/* Ngày sinh */}
+              <View style={{ marginBottom: 14 }}>
+                <AppText variant="labelLg" style={{ marginBottom: 6 }}>
+                  Ngày sinh (YYYY-MM-DD)
+                </AppText>
+                <AppInput
+                  value={editDob}
+                  onChangeText={setEditDob}
+                  placeholder="2000-01-01"
+                />
               </View>
 
               {/* Chiều cao & Cân nặng */}
@@ -2353,7 +2438,11 @@ export function AccountProfileScreen({ navigation }: Props) {
                   ["gain", "Tăng cân"],
                 ].map(([g, label]) => {
                   const isSel = editGoal === g;
-                  const isDis = age < 18 && g !== "maintain";
+                  const parsedEditAge = computeAgeFromDob(editDob) ?? age;
+                  const isDis =
+                    parsedEditAge !== null &&
+                    parsedEditAge < 18 &&
+                    g !== "maintain";
                   return (
                     <TouchableOpacity
                       key={g}
@@ -2417,6 +2506,19 @@ export function AccountProfileScreen({ navigation }: Props) {
                   </View>
                 </View>
               )}
+
+              {/* Mục tiêu số bước mỗi ngày */}
+              <View style={{ marginBottom: 14 }}>
+                <AppText variant="labelLg" style={{ marginBottom: 6 }}>
+                  Mục tiêu bước chân / ngày (tùy chọn)
+                </AppText>
+                <AppInput
+                  value={editStepGoal}
+                  onChangeText={setEditStepGoal}
+                  keyboardType="numeric"
+                  placeholder="Ví dụ: 8000"
+                />
+              </View>
             </KeyboardAwareScrollView>
 
             <AppButton
@@ -2465,40 +2567,8 @@ export function AccountProfileScreen({ navigation }: Props) {
             >
               {(systemConditions.length > 0
                 ? systemConditions
-                : [
-                    {
-                      id: "e6f98765-4321-4321-4321-fedcba987654",
-                      code: "DIABETES_T2",
-                      name: "Tiểu đường tuýp 2",
-                      description: "Đái tháo đường không phụ thuộc insulin",
-                    },
-                    {
-                      id: "d5e87654-3210-3210-3210-edcba9876543",
-                      code: "HYPERTENSION",
-                      name: "Tăng huyết áp",
-                      description:
-                        "Huyết áp tâm thu >= 140 hoặc tâm trương >= 90 mmHg",
-                    },
-                    {
-                      id: "c4d76543-2109-2109-2109-dcba98765432",
-                      code: "GERD",
-                      name: "Trào ngược dạ dày thực quản (GERD)",
-                      description: "Ợ chua, đau rát thượng vị",
-                    },
-                    {
-                      id: "b3c65432-1098-1098-1098-cba987654321",
-                      code: "HYPERLIPIDEMIA",
-                      name: "Rối loạn lipid máu (Mỡ máu cao)",
-                      description: "Cholesterol hoặc Triglyceride tăng cao",
-                    },
-                    {
-                      id: "a2b54321-0987-0987-0987-ba9876543210",
-                      code: "GOUT",
-                      name: "Bệnh Gút (Gout)",
-                      description: "Axit uric máu tăng cao, lắng đọng khớp",
-                    },
-                  ]
-              ).map((c: any) => {
+                : STANDARD_CHRONIC_CONDITIONS
+              ).map((c) => {
                 const isSelected = selectedConditionIds.includes(c.id);
                 return (
                   <TouchableOpacity
@@ -2623,7 +2693,7 @@ export function AccountProfileScreen({ navigation }: Props) {
               showsVerticalScrollIndicator={false}
               style={{ marginVertical: 8 }}
             >
-              {STANDARD_ALLERGENS.map((a) => {
+              {displayedAllergens.map((a) => {
                 const isSelected = selectedAllergyIds.includes(a.id);
                 return (
                   <TouchableOpacity
@@ -2663,15 +2733,17 @@ export function AccountProfileScreen({ navigation }: Props) {
                             : theme.colors.textPrimary,
                         }}
                       >
-                        {a.nameVi}
-                      </AppText>
-                      <AppText
-                        variant="caption"
-                        color={theme.colors.textSecondary}
-                        style={{ marginTop: 2 }}
-                      >
                         {a.name}
                       </AppText>
+                      {a.code ? (
+                        <AppText
+                          variant="caption"
+                          color={theme.colors.textSecondary}
+                          style={{ marginTop: 2 }}
+                        >
+                          {a.code}
+                        </AppText>
+                      ) : null}
                     </View>
                     <View
                       style={{
@@ -2926,6 +2998,12 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
   },
+  journeyBadge: {
+    paddingHorizontal: 10,
+    paddingVertical: 3,
+    borderRadius: 9999,
+    borderWidth: 1,
+  },
   journeyTitle: {
     fontSize: 16,
     fontWeight: "700",
@@ -2936,24 +3014,39 @@ const styles = StyleSheet.create({
   weightTrackContainer: {
     width: "100%",
     alignItems: "center",
-    marginTop: 8,
-    position: "relative",
-    height: 40,
+    marginTop: 4,
+    gap: 8,
+  },
+  weightTrackBarWrap: {
+    width: "88%",
+    height: 20,
     justifyContent: "center",
+    position: "relative",
   },
   weightTrackBg: {
-    width: "80%",
+    width: "100%",
     height: 6,
     borderRadius: 3,
     overflow: "hidden",
+    position: "relative",
   },
   weightTrackFill: {
-    width: "50%",
     height: "100%",
+  },
+  weightCenterTick: {
+    position: "absolute",
+    left: "50%",
+    marginLeft: -1,
+    top: 4,
+    width: 2,
+    height: 12,
+    borderRadius: 1,
+    opacity: 0.45,
   },
   weightIndicatorDot: {
     position: "absolute",
-    top: 6,
+    top: 2,
+    marginLeft: -8,
     width: 16,
     height: 16,
     borderRadius: 8,
@@ -2967,11 +3060,19 @@ const styles = StyleSheet.create({
     height: 6,
     borderRadius: 3,
   },
-  weightIndicatorLabel: {
-    position: "absolute",
-    bottom: -4,
-    fontSize: 12,
-    fontWeight: "700",
+  weightTrackLabelsRow: {
+    width: "88%",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+  },
+  recalcBanner: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
   },
 
   // ── Mục tiêu dinh dưỡng & đa lượng ──────────────────────────────────

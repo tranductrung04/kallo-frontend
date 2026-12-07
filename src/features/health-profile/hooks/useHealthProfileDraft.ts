@@ -295,6 +295,19 @@ export function useHealthProfileDraft(
   };
 
   const populateFromProfile = (profile: HealthProfileResponse) => {
+    const pG = profile.macronutrients?.proteinGrams ?? profile.proteinGoalG ?? 0;
+    const cG = profile.macronutrients?.carbGrams ?? profile.carbsGoalG ?? 0;
+    const fG = profile.macronutrients?.fatGrams ?? profile.fatGoalG ?? 0;
+    const totalKcal = profile.dailyCalorieGoal || pG * 4 + cG * 4 + fG * 9;
+    const derivedProteinPct =
+      profile.proteinPct ||
+      (totalKcal > 0 ? Math.round(((pG * 4) / totalKcal) * 100) : 20);
+    const derivedFatPct =
+      profile.fatPct ||
+      (totalKcal > 0 ? Math.round(((fG * 9) / totalKcal) * 100) : 30);
+    const derivedCarbsPct =
+      profile.carbsPct || Math.max(0, 100 - derivedProteinPct - derivedFatPct);
+
     setDraft((current) => ({
       ...current,
       gender: fromBackendGender(profile.gender),
@@ -307,15 +320,15 @@ export function useHealthProfileDraft(
       ),
       height: String(profile.heightCm),
       weight: String(profile.weightKg),
-      targetWeight: String(profile.targetWeightKg),
-      weeklyRate: String(profile.weeklyRateKg),
+      targetWeight: String(profile.targetWeightKg ?? profile.weightKg),
+      weeklyRate: String(profile.weeklyRateKg ?? 0),
       activity: fromBackendActivityLevel(profile.activityLevel),
       goal: fromBackendGoalType(profile.goalType),
       allergies: profile.allergies || [],
       macros: {
-        protein: profile.proteinPct || 20,
-        carbs: profile.carbsPct || 50,
-        fat: profile.fatPct || 30,
+        protein: derivedProteinPct,
+        carbs: derivedCarbsPct,
+        fat: derivedFatPct,
       },
     }));
   };
@@ -392,9 +405,9 @@ export function useHealthProfileDraft(
       // 3. Real backend request - errors will be caught and reported
       const serverProfile = await saveHealthProfile(backendPayload);
 
-      // 4. Sync Chronic Conditions to Backend (nếu có lựa chọn ID)
+      // 4. Sync Chronic Conditions to Backend (always sync when selected, including empty to clear)
       try {
-        if (draft.chronicConditionIds && draft.chronicConditionIds.length > 0) {
+        if (draft.chronicConditionIds !== undefined) {
           await updateUserChronicConditions({
             conditions: draft.chronicConditionIds.map((id) => ({
               conditionId: id,
@@ -405,12 +418,16 @@ export function useHealthProfileDraft(
         console.warn("Không thể đồng bộ bệnh mạn tính:", condErr);
       }
 
-      // 5. Sync Allergies to Backend (nếu có lựa chọn ID hoặc tag tiêu chuẩn)
+      // 5. Sync Allergies to Backend (always sync when selected, including empty to clear)
       try {
-        const allergyIds: string[] = [];
-        if (draft.allergyIngredientIds?.length) {
-          allergyIds.push(...draft.allergyIngredientIds);
+        if (draft.allergyIngredientIds !== undefined) {
+          await updateUserAllergies({
+            allergies: draft.allergyIngredientIds.map((id) => ({
+              ingredientId: id,
+            })),
+          });
         } else if (draft.allergies?.length) {
+          const allergyIds: string[] = [];
           draft.allergies.forEach((name) => {
             const found = STANDARD_ALLERGENS.find(
               (item) =>
@@ -421,24 +438,20 @@ export function useHealthProfileDraft(
               allergyIds.push(found.id);
             }
           });
-        }
-
-        if (allergyIds.length > 0) {
-          await updateUserAllergies({
-            allergies: allergyIds.map((id) => ({ ingredientId: id })),
-          });
+          if (allergyIds.length > 0) {
+            await updateUserAllergies({
+              allergies: allergyIds.map((id) => ({ ingredientId: id })),
+            });
+          }
         }
       } catch (allergyErr) {
         console.warn("Không thể đồng bộ dị ứng:", allergyErr);
       }
 
-      // Persist both server response and local attributes
+      // Persist exact server response to local cache
       await AsyncStorage.setItem(
         "@kallo/health-profile",
-        JSON.stringify({
-          ...localProfile,
-          ...serverProfile,
-        }),
+        JSON.stringify(serverProfile),
       );
 
       await AsyncStorage.removeItem(draftStorageKey);
