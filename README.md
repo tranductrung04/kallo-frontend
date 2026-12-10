@@ -2,10 +2,10 @@
 
 > Ứng dụng di động (React Native / Expo) cho **Kallo** – trợ lý chăm sóc sức khỏe và dinh dưỡng tích hợp AI: theo dõi bữa ăn, cân nặng, vận động; nhận diện món ăn Việt Nam qua ảnh và ước lượng calo.
 
-![Expo](https://img.shields.io/badge/Expo-SDK%2052-000020)
-![React Native](https://img.shields.io/badge/React%20Native-0.76-61DAFB)
-![React](https://img.shields.io/badge/React-18.3-149ECA)
-![TypeScript](https://img.shields.io/badge/TypeScript-5.3-3178C6)
+![Expo](https://img.shields.io/badge/Expo-SDK%2057-000020)
+![React Native](https://img.shields.io/badge/React%20Native-0.86.3-61DAFB)
+![React](https://img.shields.io/badge/React-19.2.3-149ECA)
+![TypeScript](https://img.shields.io/badge/TypeScript-6.0-3178C6)
 ![Node](https://img.shields.io/badge/Node.js-18%2B-339933)
 
 ## Mục lục
@@ -50,9 +50,9 @@ Các thành phần khác của hệ thống:
 
 | Thành phần          | Công nghệ                                                         |
 | ------------------- | ----------------------------------------------------------------- |
-| Ngôn ngữ            | TypeScript 5.3                                                    |
-| Framework           | React Native 0.76, Expo SDK 52                                    |
-| UI                  | React 18.3                                                        |
+| Ngôn ngữ            | TypeScript 6.0                                                    |
+| Framework           | React Native 0.86.3, Expo SDK 57                                  |
+| UI                  | React 19.2.3                                                      |
 | Điều hướng          | React Navigation 7                    |
 | HTTP client         | Axios                                                             |
 | Lưu trữ cục bộ      | `@react-native-async-storage/async-storage`                       |
