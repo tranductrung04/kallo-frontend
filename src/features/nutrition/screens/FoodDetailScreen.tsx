@@ -168,13 +168,6 @@ export function FoodDetailScreen({ navigation, route }: Props) {
                   </AppText>
                 </View>
               )}
-              {food.isVerified && (
-                <View style={styles.badge}>
-                  <AppText variant="caption" color="#10B981">
-                    ✓ Đã kiểm chứng
-                  </AppText>
-                </View>
-              )}
             </View>
             <AppText variant="title">{food.name}</AppText>
             {food.defaultServingName ? (

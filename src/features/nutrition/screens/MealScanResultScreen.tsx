@@ -163,7 +163,6 @@ export function MealScanResultScreen({ navigation, route }: Props) {
       <ScrollView contentContainerStyle={styles.content}>
         <View style={styles.titleRow}>
           <View style={styles.flex}>
-            <AppText variant="title">Kết quả nhận diện</AppText>
             <AppText color={theme.colors.textMuted}>
               Kiểm tra món và khẩu phần ước lượng trước khi lưu.
             </AppText>
