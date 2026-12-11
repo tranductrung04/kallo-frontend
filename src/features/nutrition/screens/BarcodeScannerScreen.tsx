@@ -50,6 +50,13 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
   const [permission, requestPermission] = useCameraPermissions();
   const [flash, setFlash] = useState<'off' | 'on'>('off');
   const [busy, setBusy] = useState(false);
+  const [scanFrame, setScanFrame] = useState<{
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  }>();
+  const scanFrameRef = useRef<View>(null);
   const scannedRef = useRef(false);
 
   // Animated laser beam moving smoothly up & down
@@ -81,8 +88,32 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
     outputRange: [2, Math.max(2, scanHeight - 38)],
   });
 
-  const handleBarcodeScanned = async ({ data }: BarcodeScanningResult) => {
-    const code = data.trim().replace(/\s/g, '');
+  const isBarcodeInsideScanFrame = (result: BarcodeScanningResult) => {
+    if (!scanFrame || !result.bounds) return false;
+
+    const { origin, size } = result.bounds;
+    const centerX = origin.x + size.width / 2;
+    const centerY = origin.y + size.height / 2;
+    const frameRight = scanFrame.x + scanFrame.width;
+    const frameBottom = scanFrame.y + scanFrame.height;
+
+    // Expo reports barcode bounds in camera-view coordinates. Center check avoids
+    // rejecting valid scans when native bounds only cover part of a barcode.
+    return (
+      centerX >= scanFrame.x &&
+      centerX <= frameRight &&
+      centerY >= scanFrame.y &&
+      centerY <= frameBottom
+    );
+  };
+
+  const handleBarcodeScanned = async (
+    result: BarcodeScanningResult,
+    requireScanFrame = false
+  ) => {
+    if (requireScanFrame && !isBarcodeInsideScanFrame(result)) return;
+
+    const code = result.data.trim().replace(/\s/g, '');
     if (scannedRef.current || busy || !/^[0-9-]{3,64}$/.test(code)) return;
 
     scannedRef.current = true;
@@ -226,7 +257,7 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
           style={StyleSheet.absoluteFill}
           facing="back"
           flash={flash}
-          onBarcodeScanned={busy ? undefined : handleBarcodeScanned}
+          onBarcodeScanned={busy ? undefined : (result) => handleBarcodeScanned(result, true)}
           barcodeScannerSettings={{
             barcodeTypes: [
               'ean13',
@@ -432,6 +463,8 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
             <View style={styles.scannerCenterSection} pointerEvents="box-none">
               {/* The Reticle Box (4 purple corners + laser line) */}
               <View
+                ref={scanFrameRef}
+                onLayout={({ nativeEvent }) => setScanFrame(nativeEvent.layout)}
                 style={[
                   styles.reticleBox,
                   { width: scanWidth, height: scanHeight },
