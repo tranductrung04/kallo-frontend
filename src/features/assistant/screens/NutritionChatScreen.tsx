@@ -9,6 +9,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Markdown from 'react-native-markdown-display';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { images } from '@/assets/images';
 import { AppText, KeyboardSafeView } from '@/components/common';
@@ -81,6 +82,22 @@ const welcomeMessage = (): ChatMessage => ({
   timestamp: new Date().toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' }),
   status: 'COMPLETED',
 });
+
+function getMarkdownStyles(userColor: string, assistantColor: string, isUser: boolean) {
+  const color = isUser ? userColor : assistantColor;
+  return {
+    body: { color, fontFamily: 'PlusJakartaSans_400Regular', fontSize: 16, lineHeight: 24 },
+    paragraph: { marginTop: 0, marginBottom: 8 },
+    strong: { fontFamily: 'PlusJakartaSans_700Bold' },
+    em: { fontFamily: 'PlusJakartaSans_400Regular' },
+    bullet_list: { marginTop: 0, marginBottom: 4 },
+    ordered_list: { marginTop: 0, marginBottom: 4 },
+    list_item: { marginTop: 0, marginBottom: 2 },
+    heading1: { color, fontSize: 20, lineHeight: 28, marginTop: 4, marginBottom: 8 },
+    heading2: { color, fontSize: 18, lineHeight: 26, marginTop: 4, marginBottom: 6 },
+    link: { color: isUser ? userColor : assistantColor },
+  };
+}
 
 export function NutritionChatScreen({ route, navigation }: Props) {
   const theme = useTheme();
@@ -419,9 +436,11 @@ export function NutritionChatScreen({ route, navigation }: Props) {
                   </AppText>
                 </View>
               ) : (
-                <AppText variant="bodyMd" color={isUser ? theme.colors.onBrand : theme.colors.textPrimary}>
+                <Markdown
+                  style={getMarkdownStyles(theme.colors.onBrand, theme.colors.textPrimary, isUser)}
+                >
                   {failed ? (item.errorText ?? (item.content || 'Tin nhắn chưa nhận được phản hồi.')) : item.content}
-                </AppText>
+                </Markdown>
               )}
               {hasAllergenWarning ? (
                 <View style={[styles.allergenBadge, { backgroundColor: theme.colors.surfaceHigh, borderColor: theme.colors.surfaceBorder }]}>
