@@ -310,6 +310,12 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     return `${today}:${todayLogs.length}:${Math.round(totalCal)}:${Math.round(totalGrams)}`;
   }, [nutrition?.ready, nutrition?.state.foodLogs]);
 
+  const hasTodayFoodLogs = useMemo(() => {
+    if (!nutrition?.ready) return false;
+    const today = todayKey();
+    return nutrition.state.foodLogs.some((log) => log.date === today);
+  }, [nutrition?.ready, nutrition?.state.foodLogs]);
+
   const prevFoodLogSignatureRef = useRef<string | null>(null);
   const lastStreakFetchRef = useRef<number>(0);
   const inFlightStreakRef = useRef<Promise<StreakInfo | null> | null>(null);
@@ -481,7 +487,8 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     [activeUserId]
   );
 
-  // Đồng bộ lại streak, leaderboard & badges thật từ backend khi nhật ký bữa ăn hôm nay thay đổi
+  // Backend marks today complete after first meal slot. Refresh until that state arrives;
+  // later logs stay quiet and rely on realtime STREAK_UPDATED.
   useEffect(() => {
     if (todayFoodLogSignature === null) {
       prevFoodLogSignatureRef.current = null;
@@ -489,13 +496,26 @@ export function GamificationProvider({ children }: React.PropsWithChildren) {
     }
     const previousSignature = prevFoodLogSignatureRef.current;
     prevFoodLogSignatureRef.current = todayFoodLogSignature;
-    if (previousSignature === null || previousSignature === todayFoodLogSignature || IS_DEMO_MODE) {
+    if (
+      previousSignature === null ||
+      previousSignature === todayFoodLogSignature ||
+      streak.todayCompleted ||
+      !hasTodayFoodLogs ||
+      IS_DEMO_MODE
+    ) {
       return;
     }
     void refreshStreak(true);
     void refreshLeaderboard('streak', true);
     void refreshBadges(true);
-  }, [todayFoodLogSignature, refreshStreak, refreshLeaderboard, refreshBadges]);
+  }, [
+    todayFoodLogSignature,
+    hasTodayFoodLogs,
+    streak.todayCompleted,
+    refreshStreak,
+    refreshLeaderboard,
+    refreshBadges,
+  ]);
 
   const refreshGameSettings = useCallback(async (force = false): Promise<GameSettings | null> => {
     if (IS_DEMO_MODE) {
