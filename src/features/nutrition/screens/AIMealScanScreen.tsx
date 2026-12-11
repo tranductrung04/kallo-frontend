@@ -8,6 +8,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -36,7 +37,8 @@ export function AIMealScanScreen({ navigation, route }: Props) {
   const isDark = theme.scheme === 'dark';
   const { colors } = theme;
   const insets = useSafeAreaInsets();
-
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
+  const scanSize = Math.min(290, viewportWidth - 48, viewportHeight * 0.34);
   const [permission, requestPermission] = useCameraPermissions();
   const cameraRef = useRef<React.ElementRef<typeof CameraView> | null>(null);
   const [flash, setFlash] = useState<'off' | 'on'>('off');
@@ -99,29 +101,43 @@ export function AIMealScanScreen({ navigation, route }: Props) {
 
   const translateY = laserAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [2, 252],
+    outputRange: [2, Math.max(2, scanSize - 38)],
   });
 
-  const goToResult = async (uri: string, width?: number, height?: number) => {
+  const goToResult = async (
+    uri: string,
+    width?: number,
+    height?: number,
+    cropToScan = false
+  ) => {
     setBusy(true);
     setError(undefined);
     try {
-      const longEdge = Math.max(width ?? 0, height ?? 0);
       if (!uri) throw new Error('Missing image URI');
-      const actions =
-        longEdge > MAX_IMAGE_EDGE
-          ? [
-              {
-                resize:
-                  width && height && width >= height
-                    ? { width: MAX_IMAGE_EDGE }
-                    : { height: MAX_IMAGE_EDGE },
-              },
-            ]
-          : [];
+      const actions: ImageManipulator.Action[] = [];
+      if (cropToScan && width && height) {
+        const cropSize = Math.min(width, height);
+        actions.push({
+          crop: {
+            originX: Math.floor((width - cropSize) / 2),
+            originY: Math.floor((height - cropSize) / 2),
+            width: cropSize,
+            height: cropSize,
+          },
+        });
+      }
+      const longEdge = Math.max(width ?? 0, height ?? 0);
+      if (longEdge > MAX_IMAGE_EDGE) {
+        actions.push({
+          resize:
+            width && height && width >= height
+              ? { width: MAX_IMAGE_EDGE }
+              : { height: MAX_IMAGE_EDGE },
+        });
+      }
       const result = await ImageManipulator.manipulateAsync(
         uri,
-        actions as ImageManipulator.Action[],
+        actions,
         { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
       );
       if (!result.uri) throw new Error('Missing processed image URI');
@@ -143,7 +159,10 @@ export function AIMealScanScreen({ navigation, route }: Props) {
     try {
       const picture = await (
         cameraRef.current as unknown as {
-          takePictureAsync: (options?: { quality?: number }) => Promise<{
+          takePictureAsync: (options?: {
+            quality?: number;
+            pictureRef?: boolean;
+          }) => Promise<{
             uri: string;
             width?: number;
             height?: number;
@@ -151,7 +170,7 @@ export function AIMealScanScreen({ navigation, route }: Props) {
         }
       ).takePictureAsync({ quality: 0.8 });
       if (!picture.uri) throw new Error('Camera returned no image');
-      await goToResult(picture.uri, picture.width, picture.height);
+      await goToResult(picture.uri, picture.width, picture.height, true);
     } catch {
       setError('Không thể chụp ảnh. Hãy thử lại.');
       setBusy(false);
@@ -376,7 +395,7 @@ export function AIMealScanScreen({ navigation, route }: Props) {
             {/* Viewport Center: Reticle Box + Hint Badge */}
             <View style={styles.scannerCenterSection} pointerEvents="box-none">
               {/* Reticle Viewport with 4 corners in theme brand color & laser */}
-              <View style={styles.reticleBox}>
+              <View style={[styles.reticleBox, { width: scanSize, height: scanSize }]}>
                 <View
                   style={[styles.cornerTopLeft, { borderColor: primaryBrand }]}
                 />

@@ -6,6 +6,7 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import { useAlert } from '@/components/common';
@@ -38,6 +39,9 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
   const isDark = theme.scheme === 'dark';
   const { colors } = theme;
   const insets = useSafeAreaInsets();
+  const { width: viewportWidth, height: viewportHeight } = useWindowDimensions();
+  const scanWidth = Math.min(270, viewportWidth - 48);
+  const scanHeight = Math.min(160, viewportHeight * 0.22);
   const primaryBrand = colors.brandPrimary;
   const secondaryBrand = isDark ? '#B488FC' : colors.brandSecondary;
   const { showAlert } = useAlert();
@@ -74,7 +78,7 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
 
   const translateY = laserAnim.interpolate({
     inputRange: [0, 1],
-    outputRange: [2, 126],
+    outputRange: [2, Math.max(2, scanHeight - 38)],
   });
 
   const handleBarcodeScanned = async ({ data }: BarcodeScanningResult) => {
@@ -427,7 +431,12 @@ export function BarcodeScannerScreen({ navigation, route }: Props) {
             {/* ── 3. Scanning Viewport Area (Center) ─────────────────────────── */}
             <View style={styles.scannerCenterSection} pointerEvents="box-none">
               {/* The Reticle Box (4 purple corners + laser line) */}
-              <View style={styles.reticleBox}>
+              <View
+                style={[
+                  styles.reticleBox,
+                  { width: scanWidth, height: scanHeight },
+                ]}
+              >
                 {/* Corner brackets */}
                 <View
                   style={[styles.cornerTopLeft, { borderColor: primaryBrand }]}
